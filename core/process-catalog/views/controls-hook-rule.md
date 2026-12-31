@@ -77,7 +77,7 @@ generated_by: build-process-catalog.py
 | C-062 | An MCP tool whose name matches the write-verb pattern and is not in .claude/mcp-write-allowlist.txt is refused | code-off | hook | `core/hooks/block-mcp-writes.sh` | — |
 | C-063 | rm/rmdir/unlink with a resolved path OUTSIDE the workspace root, or unresolvable under strict policy, is refused | code-enforce | hook | `core/hooks/block-rm-prefer-trash.sh` | — |
 | C-064 | rm/rmdir/unlink with a resolved path INSIDE the workspace root is refused and redirected to a Trash command | code-enforce | hook | `core/hooks/block-rm-prefer-trash.sh` | — |
-| C-065 | trash / osascript Trash-verb with a resolved path outside the workspace root (other than a single auto-memory entry) is refused | code-enforce | hook | `core/hooks/block-rm-prefer-trash.sh` | — |
+| C-065 | trash / osascript Trash-verb whose target is on the protected list, or a command that empties the Trash, is refused; every other Trash move is allowed | code-enforce | hook | `core/hooks/block-rm-prefer-trash.sh` | — |
 | C-066 | A tracker filing to an UNMAPPED destination while [trackers.*] are configured is refused (fail-closed routing default) | code-warn | hook | `core/hooks/block-scope-segregation.sh` | — |
 | C-067 | A filing whose authored content extracted empty or unparseable, or whose content operand was left unread, is refused (fail-closed) at a scope:public destination, and at a bound scope:private destination when two or more organizations exist | code-warn | hook | `core/hooks/block-scope-segregation.sh` | — |
 | C-068 | A filing to a scope:public destination when the shared PII primitive is unavailable is refused (fail-closed) | code-warn | hook | `core/hooks/block-scope-segregation.sh` | — |

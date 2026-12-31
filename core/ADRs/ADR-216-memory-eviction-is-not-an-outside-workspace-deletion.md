@@ -13,6 +13,7 @@ source_observations:
   - "The adversarial review found that a widened outside-root admission would leave no trace, and that an operator whose store is declared outside user scope would meet the same generic refusal as before, with no sign of why. The scope-lock took both remedies: an admission row, and a memory-specific refusal."
   - "Stage 6 narrowed the drafted predicate in the fail-closed direction, so that the path the hook classifies is the path the command removes, while the operand's directories are unchanged between judgment and execution. The operand must be written only in characters the shell passes through unchanged; only its parent is resolved; and its leaf must be a regular file, not a symbolic link."
 supersedes: none
+superseded_by: ADR-257 in-part (Decisions 1 to 4 for a Trash move)
 ---
 
 # ADR-216 — Evicting an auto-memory entry is not an outside-workspace deletion

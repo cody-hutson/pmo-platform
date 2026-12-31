@@ -1,8 +1,9 @@
 #!/bin/bash
 # tests/block-rm-prefer-trash.test.sh — synthetic Bash-tool payload tests
-# for block-rm-prefer-trash.sh. Covers BLOCK-TRASH-001..003 ACs, the
-# auto-memory Trash arm (MEM-*), the in-command working directory (CWD-*), the
-# one-form target/root comparison (NORM-*), home-relative and non-literal target
+# for block-rm-prefer-trash.sh. Covers BLOCK-TRASH-001..003 ACs, the Trash moves
+# that go through and the protected list that does not (TM-*), the wording of an rm
+# refusal on an auto-memory entry (MEM-*), the in-command working directory (CWD-*),
+# the one-form target/root comparison (NORM-*), home-relative and non-literal target
 # words (TILDE-*, NONLIT-*), CLAUDE_HOOK_BYPASS bypass + edge/regression cases.
 #
 # Coverage map: grouped below by rule and case family; the Summary block prints the
@@ -163,21 +164,24 @@ test_case "git clean exempt" \
 test_case "git filter-branch exempt (broad git-exemption — Hub Decision 1)" \
   "$(bash_payload 'git filter-branch --tree-filter foo HEAD')" 0
 
-# ----- BLOCK-TRASH-003: trash / osascript Trash-verb outside workspace -----
+# ----- A Trash move goes through, inside the workspace or outside it -----
+#
+# A move to the Trash can be undone, so it is not a deletion. BLOCK-TRASH-003 refuses only a
+# protected target, emptying the Trash, and a move the hook could not read (TM-* below).
 
-test_case "trash /tmp blocks" \
-  "$(bash_payload 'trash /tmp/foo')" 2 "BLOCK-TRASH-003"
+test_case "trash of a file outside the workspace allows" \
+  "$(bash_payload 'trash /tmp/foo')" 0
 
-test_case "trash tilde Downloads blocks" \
-  "$(bash_payload 'trash ~/Downloads/file.pdf')" 2 "BLOCK-TRASH-003"
+test_case "trash of a file in Downloads allows" \
+  "$(bash_payload 'trash ~/Downloads/file.pdf')" 0
 
 # This arm and the osascript inside-allow arm below run under the fixture home
 # (HOME-FIXTURE-01).
 test_case "trash inside Claude allows" \
   "$(bash_payload 'trash '"$RMT_FIXTURE_HOME"'/Claude/foo.txt' "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
 
-test_case "osascript Trash-verb outside blocks" \
-  "$(bash_payload 'osascript -e '"'"'tell application "Finder" to delete POSIX file "/tmp/foo"'"'"'')" 2 "BLOCK-TRASH-003"
+test_case "osascript Trash-verb outside allows" \
+  "$(bash_payload 'osascript -e '"'"'tell application "Finder" to delete POSIX file "/tmp/foo"'"'"'')" 0
 
 test_case "osascript Trash-verb inside allows" \
   "$(bash_payload 'osascript -e '"'"'tell application "Finder" to delete POSIX file "'"$RMT_FIXTURE_HOME"'/Claude/foo"'"'"'' "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
@@ -210,8 +214,8 @@ test_case "EXT-CH4: ; rm blocks (semicolon, whitespace)" \
 test_case "EXT-CH5: ;rm blocks (semicolon, no whitespace)" \
   "$(bash_payload 'echo x;rm /tmp/foo')" 2 "BLOCK-TRASH-001"
 
-test_case "EXT-CH6: && trash blocks (chained-AND, trash verb)" \
-  "$(bash_payload 'ls && trash /tmp/foo')" 2 "BLOCK-TRASH-003"
+test_case "EXT-CH6: && trash blocks (chained-AND, trash verb, protected target)" \
+  "$(bash_payload 'ls && trash /etc/foo')" 2 "BLOCK-TRASH-003.*protected list"
 
 # ----- BLOCK-AP-011..015: absolute-path invocation coverage -----
 #
@@ -236,8 +240,8 @@ test_case "AC-AP-012: /usr/bin/rm foo.txt (worktree cwd) blocks-trash (BLOCK-TRA
 test_case "AC-AP-013: /bin/unlink $HOME/Claude/foo blocks-trash (BLOCK-TRASH-002)" \
   "$(bash_payload '/bin/unlink '"$RMT_FIXTURE_HOME"'/Claude/foo' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 
-test_case "AC-AP-014: /opt/homebrew/bin/trash /tmp/foo blocks (BLOCK-TRASH-003)" \
-  "$(bash_payload '/opt/homebrew/bin/trash /tmp/foo')" 2 "BLOCK-TRASH-003"
+test_case "AC-AP-014: /opt/homebrew/bin/trash /etc/foo blocks (BLOCK-TRASH-003, protected target)" \
+  "$(bash_payload '/opt/homebrew/bin/trash /etc/foo')" 2 "BLOCK-TRASH-003.*protected list"
 
 test_case "AC-AP-015: /usr/bin/git rm foo.txt allows (git-exemption with absolute path)" \
   "$(bash_payload '/usr/bin/git rm foo.txt')" 0
@@ -271,19 +275,20 @@ test_case "AC-AP-015d: quoted '/usr/bin/rm' as grep pattern allows (false-positi
 # AC-AP-016 (#8123 AC1): the keg-only Trash location the hook's own tier-2 suggestion names is a
 # Trash invocation. It sits outside the shared prefix set (which stays byte-identical across the
 # four anchor hooks), so the hook recognises it through one Trash-local constant that the
-# suggestion, the Step-3 verb test and the segment walk all read. 016c is the inside control;
-# 016d is the keg spelling with no operand, which #8122's target-less limb must also see (INT-4).
+# suggestion and the Step-3 verb test both read. The arms name a protected target, so a refusal
+# shows the call was seen. 016c is the inside control; 016d, the spelling with no operand, moves
+# nothing and is allowed.
 RMT_KEG="/opt/homebrew/opt/trash/bin/trash"
-test_case "AC-AP-016: the keg-only Trash location with an outside target blocks (BLOCK-TRASH-003)" \
-  "$(bash_payload "${RMT_KEG} /tmp/rmt-keg-016")" 2 "BLOCK-TRASH-003.*deletion outside"
-test_case "AC-AP-016b: the keg-only Trash location after a separator with an outside target blocks" \
-  "$(bash_payload "ls && ${RMT_KEG} /tmp/rmt-keg-016b")" 2 "BLOCK-TRASH-003.*deletion outside"
+test_case "AC-AP-016: the keg-only Trash location with a protected target blocks (BLOCK-TRASH-003)" \
+  "$(bash_payload "${RMT_KEG} /etc/rmt-keg-016")" 2 "BLOCK-TRASH-003.*protected list"
+test_case "AC-AP-016b: the keg-only Trash location after a separator with a protected target blocks" \
+  "$(bash_payload "ls && ${RMT_KEG} /etc/rmt-keg-016b")" 2 "BLOCK-TRASH-003.*protected list"
 test_case "AC-AP-016c (control): the keg-only Trash location with an inside target allows" \
   "$(bash_payload "${RMT_KEG} ${RMT_FIXTURE_HOME}/Claude/keg-in" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
-test_case "AC-AP-016d: the keg-only Trash location with no operand is refused (target-less, INT-4)" \
-  "$(bash_payload "${RMT_KEG}")" 2 "BLOCK-TRASH-003.*does not name all its targets"
-test_case "AC-AP-016e: the keg-only Trash location behind a wrapper with an outside target blocks" \
-  "$(bash_payload "nice ${RMT_KEG} /tmp/rmt-keg-016e")" 2 "BLOCK-TRASH-003.*deletion outside"
+test_case "AC-AP-016d: the keg-only Trash location with no operand moves nothing and is allowed" \
+  "$(bash_payload "${RMT_KEG}")" 0
+test_case "AC-AP-016e: the keg-only Trash location behind a wrapper with a protected target blocks" \
+  "$(bash_payload "nice ${RMT_KEG} /etc/rmt-keg-016e")" 2 "BLOCK-TRASH-003.*protected list"
 
 # ----- EXT-POS: command-start position coverage (#5644) -----
 #
@@ -668,25 +673,25 @@ neu_case "AC-D020-NEUTRAL-6: a git condition behind a marked assignment, with a 
 #
 # The hook keeps no exit that allows on a match. A git command exempts only its own segment, and
 # a deletion verb with no operand ends nothing: every rm-family verb, the Trash step and the Finder
-# step are still judged on the line's other segments. A Trash segment that does not name all its
-# targets on its line is refused under the strict policy (BLOCK-TRASH-003), and so, judged after
-# every other step, is an rm, rmdir or unlink segment of that kind (BLOCK-TRASH-001). A trailing
-# line-continuation backslash is not an operand, and a verb segment whose line continues does not
-# show all its targets.
-#   G    a git segment, then a deletion, a Trash call or a Finder delete of an outside path (AC1)
-#   T    a target-less rm-family verb, then another verb's outside target (AC2). The arms that end
+# step are still judged on the line's other segments. An rm, rmdir or unlink segment that names no
+# target is refused, judged after every other step (BLOCK-TRASH-001). A Trash call that names none
+# moves nothing and is allowed. A Trash arm that must be refused names a protected target, so the
+# refusal shows that the hook read that word as a target.
+#   G    a git segment, then a deletion, a Trash call or a Finder delete of a refused path (AC1)
+#   T    a target-less rm-family verb, then another verb's refused target (AC2). The arms that end
 #        in an rm-family refusal assert the outside path, so a single-verb pick, which would refuse
 #        with the no-operand message instead, is told apart. T0 is the same-verb control
-#   B    a Trash segment with no operand, or whose line continues (AC3); B6 shows that the limb
-#        never masks a refusal elsewhere on the line; B9 to B12 carry a redirection with an ampersand
+#   B    a Trash segment: with no operand (B1, B2, B4, B5: allowed), with the option that empties the
+#        Trash (B3), beside an rm (B6), and with a protected operand past a continued line or a
+#        redirection (B7 to B20)
+#   R    the same redirections before the operand of an rm, which the segment walk reads
 #   D    a directory change whose operand follows a redirection with an ampersand
 #   C    controls that stay allowed: git alone, commit messages inline and in a top-level quoted
 #        here-document read by git, also behind -C <dir> (AC4), a describe-only use of a verb, an
-#        untracking git rm. C20 is re-based: the continuation rule (EXT-CONT) refuses it now
-#   P    pins: the declared allow-to-refuse moves, the declared over-blocks, a declared residual
-#   MUT  each new marker shown load-bearing: a copy of the hook without it allows its sentinels. A
-#        sentinel that continues onto a second line is refused by the continuation rule whatever the
-#        marker, so the per-form markers' sentinels are single-line (EXT-CONT-EOF)
+#        untracking git rm, a Trash call beside common redirections
+#   P    pins: the declared allow-to-refuse moves and over-blocks, and Trash calls that go through
+#   MUT  each marker shown load-bearing: a copy of the hook without it allows its sentinels, or no
+#        longer names the target it held
 #   INT1 the heredoc-borne controls shown held by the here-document pre-pass: through a copy whose
 #        pre-pass never removes a body (armed red), each is refused; through the hook it is allowed
 SEG_OUT='deletion outside .*Path: (/private)?'
@@ -699,42 +704,42 @@ test_case "EXT-SEG-G3: a git segment by absolute path, then a recursive rm of an
   "$(bash_payload '/usr/bin/git status ; rm -rf /tmp/seg-g3')" 2 "BLOCK-TRASH-001"
 test_case "EXT-SEG-G4: a git line, then a recursive rm of an outside path on the next line, is refused" \
   "$(bash_payload $'git status\nrm -rf /tmp/seg-g4')" 2 "BLOCK-TRASH-001"
-test_case "EXT-SEG-G5: a git segment, then a Trash call on an outside path, is refused" \
-  "$(bash_payload 'git status ; trash /tmp/seg-g5')" 2 "BLOCK-TRASH-003"
-test_case "EXT-SEG-G6: a git segment, then a Finder delete of an outside path, is refused" \
-  "$(bash_payload $'git status ; osascript -e \'tell application "Finder" to delete POSIX file "/tmp/seg-g6"\'')" 2 "BLOCK-TRASH-003"
+test_case "EXT-SEG-G5: a git segment, then a Trash call on a protected path, is refused" \
+  "$(bash_payload 'git status ; trash /etc/seg-g5')" 2 "BLOCK-TRASH-003.*protected list"
+test_case "EXT-SEG-G6: a git segment, then a Finder delete of a protected path, is refused" \
+  "$(bash_payload $'git status ; osascript -e \'tell application "Finder" to delete POSIX file "/etc/seg-g6"\'')" 2 "BLOCK-TRASH-003.*protected list"
 test_case "EXT-SEG-T0: a flags-only rm, then a recursive rm of an outside path (the same verb, refused before and after)" \
   "$(bash_payload 'rm -f ; rm -rf /tmp/seg-t0')" 2 "BLOCK-TRASH-001.*${SEG_OUT}/tmp/seg-t0"
 test_case "EXT-SEG-T1: a flags-only rm, then unlink of an outside path, is refused on that path" \
   "$(bash_payload 'rm -f ; unlink /tmp/seg-t1')" 2 "BLOCK-TRASH-001.*${SEG_OUT}/tmp/seg-t1"
-test_case "EXT-SEG-T2: a flags-only rm, then a Trash call on an outside path, is refused" \
-  "$(bash_payload 'rm -f && trash /tmp/seg-t2')" 2 "BLOCK-TRASH-003"
+test_case "EXT-SEG-T2: a flags-only rm, then a Trash call on a protected path, is refused" \
+  "$(bash_payload 'rm -f && trash /etc/seg-t2')" 2 "BLOCK-TRASH-003.*protected list"
 test_case "EXT-SEG-T3: a bare rmdir, then unlink of an outside path, is refused on that path" \
   "$(bash_payload 'rmdir ; unlink /tmp/seg-t3')" 2 "BLOCK-TRASH-001.*${SEG_OUT}/tmp/seg-t3"
-test_case "EXT-SEG-T4: a bare rm, then a Finder delete of an outside path, is refused" \
-  "$(bash_payload $'rm ; osascript -e \'tell application "Finder" to delete POSIX file "/tmp/seg-t4"\'')" 2 "BLOCK-TRASH-003"
+test_case "EXT-SEG-T4: a bare rm, then a Finder delete of a protected path, is refused" \
+  "$(bash_payload $'rm ; osascript -e \'tell application "Finder" to delete POSIX file "/etc/seg-t4"\'')" 2 "BLOCK-TRASH-003.*protected list"
 test_case "EXT-SEG-T5: a target-less rm behind a wrapper option, then unlink of an outside path behind the same wrapper, is refused on that path" \
   "$(bash_payload 'nice -n 5 rm ; nice -n 5 unlink /tmp/seg-t5')" 2 "BLOCK-TRASH-001.*${SEG_OUT}/tmp/seg-t5"
 test_case "EXT-SEG-T6: a flags-only rm on one line, unlink of an outside path on the next, is refused on that path" \
   "$(bash_payload $'rm -f\nunlink /tmp/seg-t6')" 2 "BLOCK-TRASH-001.*${SEG_OUT}/tmp/seg-t6"
 test_case "EXT-SEG-T7: an rm whose line continues past its flags does not show its targets and is refused" \
   "$(bash_payload $'rm -f \\\n/tmp/seg-t7')" 2 "BLOCK-TRASH-001.*does not name all its targets"
-test_case "EXT-SEG-B1: a Trash call with no operand is refused" \
-  "$(bash_payload 'trash')" 2 "BLOCK-TRASH-003"
-test_case "EXT-SEG-B2: a Trash call carrying only a verbose flag is refused" \
-  "$(bash_payload 'trash -v')" 2 "BLOCK-TRASH-003"
+test_case "EXT-SEG-B1: a Trash call with no operand moves nothing and is allowed" \
+  "$(bash_payload 'trash')" 0
+test_case "EXT-SEG-B2: a Trash call carrying only a verbose flag moves nothing and is allowed" \
+  "$(bash_payload 'trash -v')" 0
 test_case "EXT-SEG-B3: a Trash call carrying only its empty-the-Trash and skip-confirmation flags is refused" \
-  "$(bash_payload 'trash -e -y')" 2 "BLOCK-TRASH-003"
-test_case "EXT-SEG-B4: an inside Trash call, then a flags-only Trash call, is refused (per segment)" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b4 ; trash -v" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003" "$RMT_HOME_ENV"
-test_case "EXT-SEG-B5: a flags-only Trash call behind a wrapper is refused" \
-  "$(bash_payload 'nice trash -v')" 2 "BLOCK-TRASH-003"
+  "$(bash_payload 'trash -e -y')" 2 "BLOCK-TRASH-003.*empties the Trash"
+test_case "EXT-SEG-B4: an inside Trash call, then a flags-only Trash call, is allowed" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b4 ; trash -v" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B5: a flags-only Trash call behind a wrapper is allowed" \
+  "$(bash_payload 'nice trash -v')" 0
 test_case "EXT-SEG-B6: a flags-only Trash call, then a recursive rm of an outside path, is refused on that path" \
   "$(bash_payload 'trash -v ; rm -rf /tmp/seg-b6')" 2 "BLOCK-TRASH-001.*${SEG_OUT}/tmp/seg-b6"
-test_case "EXT-SEG-B7: a Trash call whose line continues past its flags is refused" \
-  "$(bash_payload $'trash -v \\\n/tmp/seg-b7')" 2 "BLOCK-TRASH-003.*does not name all its targets"
-test_case "EXT-SEG-B8: an inside Trash operand, a continued line, and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b8 \\"$'\n'"/tmp/seg-b8" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B7: a Trash call whose line continues past its flags onto a protected path is refused" \
+  "$(bash_payload $'trash -v \\\n/etc/seg-b7')" 2 "BLOCK-TRASH-003.*protected list"
+test_case "EXT-SEG-B8: an inside Trash operand, a continued line, and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b8 \\"$'\n'"/etc/seg-b8" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
 SEG_C4=$'git commit -F - <<\'EOF\'\nfix the hook\nrm -rf build\nEOF'
 SEG_C7=$'git commit -F - <<\'EOF\'\nnote: $(echo hi; rm -rf build) is text\nEOF'
 SEG_C8=$'git commit -F - <<\'EOF\'\ndon\'t\nrm -rf build\nEOF'
@@ -763,40 +768,45 @@ test_case "EXT-SEG-P1: a flags-only rm alone is refused (no operand)" \
   "$(bash_payload 'rm -f')" 2 "BLOCK-TRASH-001"
 test_case "EXT-SEG-P2: a flags-only rm inside a subshell group is refused (no operand)" \
   "$(bash_payload '( rm -rf )')" 2 "BLOCK-TRASH-001"
-test_case "EXT-SEG-P3: a Trash help request is refused (a declared over-block)" \
-  "$(bash_payload 'trash --help')" 2 "BLOCK-TRASH-003"
+test_case "EXT-SEG-P3: a Trash help request is allowed" \
+  "$(bash_payload 'trash --help')" 0
 test_case "EXT-SEG-P4: a commit message from an unquoted here-document with a deletion line is judged (a declared move)" \
   "$(bash_payload $'git commit -F - <<EOF\nrm -rf build\nEOF' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 test_case "EXT-SEG-P5: an rm help request is refused (a declared over-block)" \
   "$(bash_payload 'rm --help')" 2 "BLOCK-TRASH-001"
-test_case "EXT-SEG-P6: a Trash call continued onto a second line of inside operands is refused (a declared over-block)" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-p6a \\"$'\n'"${SEG_FH}/Claude/seg-p6b" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003" "$RMT_HOME_ENV"
-test_case "EXT-SEG-P7: a Trash call with its empty-the-Trash flags and one inside operand is allowed (a declared residual)" \
-  "$(bash_payload "trash -e -y ${SEG_FH}/Claude/seg-p7" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+test_case "EXT-SEG-P6: a Trash call continued onto a second line of inside operands is allowed" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-p6a \\"$'\n'"${SEG_FH}/Claude/seg-p6b" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+test_case "EXT-SEG-P7: a Trash call with its empty-the-Trash flags and one inside operand is refused" \
+  "$(bash_payload "trash -e -y ${SEG_FH}/Claude/seg-p7" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*empties the Trash" "$RMT_HOME_ENV"
 test_case "EXT-SEG-P8: a here-document commit message on a command that pipes elsewhere is judged (a declared move)" \
   "$(bash_payload $'git commit -F - <<\'EOF\'\nrm -rf build\nEOF\ngit log --oneline | cat' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 test_case "EXT-SEG-C6: a message in a double-quoted substitution with an unpaired double quote is judged (the declared move, Q1)" \
   "$(bash_payload $'git commit -m "$(cat <<\'EOF\'\nsay "hi\nrm -rf build\nEOF\n)"' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 
-# A redirection that carries an ampersand (Stage 7, #8122 F-03 and F-04). The walk cuts the line on every
-# ampersand, and the canonicalizer reads one in a redirection as a separator too, so a Trash call with
-# such a redirection lost the operands after it (B10 to B12, the dirs reader in D1) and the continuation
-# test never saw its line continue (B9). The line's continuation is now read once per record (P9: the
-# declared over-block that reading brings), and the operand reading goes on past the ampersand of an
-# operator left without its word and past a both-streams redirection. C12 to C17 are the common shapes
-# that stay allowed.
-test_case "EXT-SEG-B9: an inside Trash operand, a descriptor duplication, a continued line and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b9 2>&1 \\"$'\n'"/tmp/seg-b9" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-SEG-B10: an outside Trash operand after a descriptor duplication on the same line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b10 2>&1 /tmp/seg-b10" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*${SEG_OUT}/tmp/seg-b10" "$RMT_HOME_ENV"
-test_case "EXT-SEG-B11: an outside Trash operand after a both-streams redirection on the same line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b11 &>/dev/null /tmp/seg-b11" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*${SEG_OUT}/tmp/seg-b11" "$RMT_HOME_ENV"
-test_case "EXT-SEG-B12: an outside Trash operand after a descriptor duplication spelled with a blank before its word is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b12 2>& 1 /tmp/seg-b12" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*${SEG_OUT}/tmp/seg-b12" "$RMT_HOME_ENV"
-test_case "EXT-SEG-D1: a directory change whose operand follows a descriptor duplication moves a later relative Trash operand" \
-  "$(bash_payload 'cd 2>&1 /tmp/seg-d1 && trash seg-d1-rel')" 2 "BLOCK-TRASH-003.*${SEG_OUT}/tmp/seg-d1/seg-d1-rel" "CLAUDE_WORKSPACE_ROOT=${HOME}"
-test_case "EXT-SEG-P9: an inside Trash call on a line that continues past a later command is refused (a declared over-block)" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-p9 && echo done \\"$'\n'"more" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
+# A redirection that carries an ampersand (#8122). The segment walk cuts the line on every ampersand,
+# and the canonicalizer reads one in a redirection as a separator too, so an rm with such a
+# redirection could lose the operands after it: the walk reads on past the ampersand of an operator
+# left without its word and past a both-streams redirection (R10 to R12, and D1 for a directory
+# change). The Trash reader reads the command's own words and skips each redirection whole (B9 to
+# B20). C12 to C17 are the common shapes that stay allowed.
+test_case "EXT-SEG-B9: an inside Trash operand, a descriptor duplication, a continued line and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b9 2>&1 \\"$'\n'"/etc/seg-b9" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B10: a protected Trash operand after a descriptor duplication on the same line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b10 2>&1 /etc/seg-b10" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B11: a protected Trash operand after a both-streams redirection on the same line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b11 &>/dev/null /etc/seg-b11" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B12: a protected Trash operand after a descriptor duplication spelled with a blank before its word is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b12 2>& 1 /etc/seg-b12" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-R10: an outside rm operand after a descriptor duplication on the same line is named" \
+  "$(bash_payload 'rm -f 2>&1 /tmp/seg-r10')" 2 "BLOCK-TRASH-001.*${SEG_OUT}/tmp/seg-r10"
+test_case "EXT-SEG-R11: an outside rm operand after a both-streams redirection on the same line is named" \
+  "$(bash_payload 'rm -f &>/dev/null /tmp/seg-r11')" 2 "BLOCK-TRASH-001.*${SEG_OUT}/tmp/seg-r11"
+test_case "EXT-SEG-R12: an outside rm operand after a descriptor duplication spelled with a blank before its word is named" \
+  "$(bash_payload 'rm -f 2>& 1 /tmp/seg-r12')" 2 "BLOCK-TRASH-001.*${SEG_OUT}/tmp/seg-r12"
+test_case "EXT-SEG-D1: a directory change whose operand follows a descriptor duplication moves a later relative rm operand" \
+  "$(bash_payload 'cd 2>&1 /tmp/seg-d1 && rm seg-d1-rel')" 2 "BLOCK-TRASH-001.*${SEG_OUT}/tmp/seg-d1/seg-d1-rel" "CLAUDE_WORKSPACE_ROOT=${HOME}"
+test_case "EXT-SEG-P9: an inside Trash call on a line that continues past a later command is allowed" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-p9 && echo done \\"$'\n'"more" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
 test_case "EXT-SEG-C12: an inside Trash call with its error stream duplicated is allowed" \
   "$(bash_payload "trash ${SEG_FH}/Claude/seg-c12 2>&1" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
 test_case "EXT-SEG-C13: an inside Trash call with output to the null device and its error stream duplicated is allowed" \
@@ -816,35 +826,29 @@ test_case "EXT-SEG-C18: an inside Trash call with both streams to the null devic
   "$(bash_payload "if trash ${SEG_FH}/Claude/seg-c18 &>/dev/null; then echo ok; fi" "$RMT_FIXTURE_OTHER_HOME")" 0 "" "$RMT_HOME_ENV"
 test_case "EXT-SEG-C19: a directory change with both streams to the null device as an if condition, then a relative inside Trash target, is allowed" \
   "$(bash_payload "if cd ${SEG_FH}/Claude/sub &>/dev/null; then trash seg-c19; fi" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
-# A continued line whose backslash follows a redirection that carries an ampersand or a pipe (Stage 7
-# re-verify, #8122 R-01). Where the walk cuts such a redirection, the backslash after it can become a
-# new command word to the canonicalizer, which drops a single leading backslash from one, so the
-# record's last word is no longer the backslash. B13 to B15 keep the backslash as a word; in B16 to
-# B20 it is dropped, and what the canonicalizer leaves at the line's end — a redirection left without
-# its word, or a both-streams redirection and then the separator it inserted — reads as a continued
-# line too. Every one is refused. P10 is the declared over-block of that reading. C20 is a separator
-# before the backslash, which begins the next line's command, so these readings allow it; the
-# continuation rule (EXT-CONT) refuses it, a declared over-block.
-test_case "EXT-SEG-B13: an inside Trash operand, an output duplication onto the error stream, a continued line and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b13 >&2 \\"$'\n'"/tmp/seg-b13" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-SEG-B14: an inside Trash operand, a descriptor duplication spelled with a blank before its word, a continued line and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b14 2>& 1 \\"$'\n'"/tmp/seg-b14" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-SEG-B15: an inside Trash operand, a closed error stream, a continued line and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b15 2>&- \\"$'\n'"/tmp/seg-b15" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-SEG-B16: an inside Trash operand, both streams truncated to a file, a continued line and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b16 &>/dev/null \\"$'\n'"/tmp/seg-b16" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-SEG-B17: an inside Trash operand, both streams appended to a file, a continued line and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b17 &>>/dev/null \\"$'\n'"/tmp/seg-b17" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-SEG-B18: an inside Trash operand, both streams redirected with a blank before the file, a continued line and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b18 &> /dev/null \\"$'\n'"/tmp/seg-b18" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-SEG-B19: an inside Trash operand, a descriptor duplication whose word is on the next line, and an outside operand after that word is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b19 2>& \\"$'\n'"1 /tmp/seg-b19" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-SEG-B20: an inside Trash operand, a clobbering output redirection whose file is on the next line, and an outside operand after that file is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b20 >| \\"$'\n'"seg-b20-log /tmp/seg-b20" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-SEG-P10: an inside Trash call whose line ends in a both-streams redirection, a separator and one blank is refused (a declared over-block)" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-p10 &>/dev/null ; " "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-SEG-C20: an inside Trash call on a line that ends in a separator and a continuation backslash, then a plain command, is refused (re-based: a declared over-block of the continuation rule)" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/seg-c20 && \\"$'\n'"echo done" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*line continuation" "$RMT_HOME_ENV"
+# A continued line whose backslash follows a redirection that carries an ampersand or a pipe (#8122):
+# the operand on the next line is still the Trash call's. P10 and C20 are the same shapes with
+# nothing protected named, and go through.
+test_case "EXT-SEG-B13: an inside Trash operand, an output duplication onto the error stream, a continued line and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b13 >&2 \\"$'\n'"/etc/seg-b13" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B14: an inside Trash operand, a descriptor duplication spelled with a blank before its word, a continued line and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b14 2>& 1 \\"$'\n'"/etc/seg-b14" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B15: an inside Trash operand, a closed error stream, a continued line and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b15 2>&- \\"$'\n'"/etc/seg-b15" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B16: an inside Trash operand, both streams truncated to a file, a continued line and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b16 &>/dev/null \\"$'\n'"/etc/seg-b16" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B17: an inside Trash operand, both streams appended to a file, a continued line and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b17 &>>/dev/null \\"$'\n'"/etc/seg-b17" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B18: an inside Trash operand, both streams redirected with a blank before the file, a continued line and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b18 &> /dev/null \\"$'\n'"/etc/seg-b18" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B19: an inside Trash operand, a descriptor duplication whose word is on the next line, and a protected operand after that word is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b19 2>& \\"$'\n'"1 /etc/seg-b19" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-B20: an inside Trash operand, a clobbering output redirection whose file is on the next line, and a protected operand after that file is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-b20 >| \\"$'\n'"seg-b20-log /etc/seg-b20" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-SEG-P10: an inside Trash call whose line ends in a both-streams redirection, a separator and one blank is allowed" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-p10 &>/dev/null ; " "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+test_case "EXT-SEG-C20: an inside Trash call on a line that ends in a separator and a continuation backslash, then a plain command, is allowed" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/seg-c20 && \\"$'\n'"echo done" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
 
 # ----- EXT-CONT (#8122, operator decision): a command that carries a line continuation -----
 #
@@ -855,11 +859,12 @@ test_case "EXT-SEG-C20: an inside Trash call on a line that ends in a separator 
 # a comment continues nothing either, so the next line runs as its own command. On a command that
 # carries such a run, the hook reads it as judged, each line its own; with every continuation joined;
 # and once after each continued line that carries a `#` (where a comment may end), from the next line
-# on with every continuation joined — at most 8 such readings — and refuses a deletion or Trash verb
-# found in any reading, judged after every other step: BLOCK-TRASH-003 for a Trash call or a Finder
-# delete, else BLOCK-TRASH-001. That rule decides every continued command; the per-form readings of
-# EXT-SEG stay in place and still refuse first where they fire. Declared over-block: every command with
-# a continuation and a deletion or Trash verb in any reading is refused, whatever the shell would join.
+# on with every continuation joined — at most 8 such readings. An rm, rmdir or unlink found in any
+# reading is refused, judged after every other step (BLOCK-TRASH-001); a Trash call or a Finder delete
+# found in any reading is read with every continuation joined, and refused only on what it names.
+# Declared over-block: every command with a continuation and an rm, rmdir or unlink in any reading is
+# refused, whatever the shell would join. The Trash arms below name a protected target, so the refusal
+# shows the call was found.
 #   W    a continuation inside the command word: the shell runs the joined word
 #   R    a continuation after each redirection form, complete or with its word on the next line (the
 #        descriptor duplication, closing and both-streams forms are EXT-SEG-B9 and B13 to B20)
@@ -873,10 +878,9 @@ test_case "EXT-SEG-C20: an inside Trash call on a line that ends in a separator 
 #   N    controls: a continued command with no deletion or Trash command, and a quoted here-document body
 #        whose lines end in a backslash; N4, a continued double-quoted message, is a refusal that predates
 #        this rule
-#   EOF  a continuation backslash that ends the command, with no newline after it: nothing joins, so the
-#        per-form readings alone refuse it; these are the single-line sentinels of their mutant pairs
-#   MUT  each new marker shown load-bearing; DEC the rule shown deciding: a copy without the three
-#        per-form readings refuses every continued EXT-SEG and R arm by this rule alone
+#   EOF  a continuation backslash that ends the command, with no newline after it: nothing joins. An rm
+#        with no target is refused; a Trash call that names nothing protected is allowed
+#   MUT  each marker shown load-bearing
 CONT_RE='line continuation'
 test_case "EXT-CONT-W1: an rm whose command word a continuation splits, of an outside path, is refused" \
   "$(bash_payload $'r\\\nm -rf /tmp/cont-w1')" 2 "BLOCK-TRASH-001.*${CONT_RE}"
@@ -884,61 +888,60 @@ test_case "EXT-CONT-W2: an rmdir whose command word a continuation splits, of an
   "$(bash_payload $'rmd\\\nir /tmp/cont-w2')" 2 "BLOCK-TRASH-001.*${CONT_RE}"
 test_case "EXT-CONT-W3: an unlink whose command word a continuation splits, of an outside path, is refused" \
   "$(bash_payload $'un\\\nlink /tmp/cont-w3')" 2 "BLOCK-TRASH-001.*${CONT_RE}"
-test_case "EXT-CONT-W4: a Trash call whose command word a continuation splits, on an outside path, is refused" \
-  "$(bash_payload $'tr\\\nash /tmp/cont-w4')" 2 "BLOCK-TRASH-003.*${CONT_RE}"
+test_case "EXT-CONT-W4: a Trash call whose command word a continuation splits, on a protected path, is refused" \
+  "$(bash_payload $'tr\\\nash /etc/cont-w4')" 2 "BLOCK-TRASH-003.*protected list"
 test_case "EXT-CONT-W5: a Trash call at the keg-only location whose command word a continuation splits is refused" \
-  "$(bash_payload "${RMT_KEG%ash}\\"$'\n'"ash /tmp/cont-w5")" 2 "BLOCK-TRASH-003.*${CONT_RE}"
-test_case "EXT-CONT-W6: a Finder delete whose command word a continuation splits, of an outside path, is refused" \
-  "$(bash_payload $'osa\\\nscript -e \'tell application "Finder" to delete POSIX file "/tmp/cont-w6"\'')" 2 "BLOCK-TRASH-003.*${CONT_RE}"
+  "$(bash_payload "${RMT_KEG%ash}\\"$'\n'"ash /etc/cont-w5")" 2 "BLOCK-TRASH-003.*protected list"
+test_case "EXT-CONT-W6: a Finder delete whose command word a continuation splits, of a protected path, is refused" \
+  "$(bash_payload $'osa\\\nscript -e \'tell application "Finder" to delete POSIX file "/etc/cont-w6"\'')" 2 "BLOCK-TRASH-003.*protected list"
 test_case "EXT-CONT-W7: an rm by absolute path whose command word a continuation splits is refused" \
   "$(bash_payload $'/bin/r\\\nm -rf /tmp/cont-w7')" 2 "BLOCK-TRASH-001.*${CONT_RE}"
 test_case "EXT-CONT-W8: an unlink whose command word two continuations split is refused" \
   "$(bash_payload $'un\\\nli\\\nnk /tmp/cont-w8')" 2 "BLOCK-TRASH-001.*${CONT_RE}"
-test_case "EXT-CONT-R1: an inside Trash operand, output truncated to a file, a continued line and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r1 >/dev/null \\"$'\n'"/tmp/cont-r1" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003" "$RMT_HOME_ENV"
-test_case "EXT-CONT-R2: an inside Trash operand, output appended to a file, a continued line and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r2 >>/dev/null \\"$'\n'"/tmp/cont-r2" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003" "$RMT_HOME_ENV"
-test_case "EXT-CONT-R3: an inside Trash operand, a clobbering output redirection, a continued line and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r3 >|/dev/null \\"$'\n'"/tmp/cont-r3" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003" "$RMT_HOME_ENV"
-test_case "EXT-CONT-R4: an inside Trash operand, a word-form duplication to a file, a continued line and an outside operand on the next line is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r4 >&/dev/null \\"$'\n'"/tmp/cont-r4" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003" "$RMT_HOME_ENV"
-test_case "EXT-CONT-R5: an inside Trash operand, a truncating redirection whose file is on the next line, and an outside operand after it is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r5 > \\"$'\n'"/tmp/cont-r5.log /tmp/cont-r5" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003" "$RMT_HOME_ENV"
-test_case "EXT-CONT-R6: an inside Trash operand, an appending redirection whose file is on the next line, and an outside operand after it is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r6 >> \\"$'\n'"/tmp/cont-r6.log /tmp/cont-r6" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003" "$RMT_HOME_ENV"
-test_case "EXT-CONT-R7: an inside Trash operand, a both-streams redirection whose file is on the next line, and an outside operand after it is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r7 &> \\"$'\n'"/tmp/cont-r7.log /tmp/cont-r7" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003" "$RMT_HOME_ENV"
-test_case "EXT-CONT-R8: an inside Trash operand, a word-form duplication whose file is on the next line, and an outside operand after it is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r8 >& \\"$'\n'"/tmp/cont-r8.log /tmp/cont-r8" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003" "$RMT_HOME_ENV"
-# X1, A1 and A2 were refused before this rule too: the canonicalizer already reads the Trash call or the
-# unlink after them as a command start, so the Trash or rm step refuses the outside path first (measured
-# at the RED commit; predicted allowed there).
-test_case "EXT-CONT-X1: a continuation between a wrapper option and its argument, before a Trash call on an outside path, is refused" \
-  "$(bash_payload $'nice -n \\\n5 trash /tmp/cont-x1')" 2 "BLOCK-TRASH-003"
-test_case "EXT-CONT-X2: a continuation after a wrapper word, before its option and a Trash call on an outside path, is refused" \
-  "$(bash_payload $'nice \\\n-n 5 trash /tmp/cont-x2')" 2 "BLOCK-TRASH-003.*${CONT_RE}"
-test_case "EXT-CONT-X3: a continuation after a keyword, before a Trash call on an outside path, is refused" \
-  "$(bash_payload $'if true; then \\\ntrash /tmp/cont-x3; fi')" 2 "BLOCK-TRASH-003"
-test_case "EXT-CONT-A1: a continuation inside an assignment's value, before a Trash call on an outside path, is refused" \
-  "$(bash_payload $'CONT_A1=\\\n1 trash /tmp/cont-a1')" 2 "BLOCK-TRASH-003"
+test_case "EXT-CONT-R1: an inside Trash operand, output truncated to a file, a continued line and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r1 >/dev/null \\"$'\n'"/etc/cont-r1" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-CONT-R2: an inside Trash operand, output appended to a file, a continued line and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r2 >>/dev/null \\"$'\n'"/etc/cont-r2" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-CONT-R3: an inside Trash operand, a clobbering output redirection, a continued line and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r3 >|/dev/null \\"$'\n'"/etc/cont-r3" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-CONT-R4: an inside Trash operand, a word-form duplication to a file, a continued line and a protected operand on the next line is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r4 >&/dev/null \\"$'\n'"/etc/cont-r4" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-CONT-R5: an inside Trash operand, a truncating redirection whose file is on the next line, and a protected operand after it is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r5 > \\"$'\n'"/tmp/cont-r5.log /etc/cont-r5" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-CONT-R6: an inside Trash operand, an appending redirection whose file is on the next line, and a protected operand after it is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r6 >> \\"$'\n'"/tmp/cont-r6.log /etc/cont-r6" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-CONT-R7: an inside Trash operand, a both-streams redirection whose file is on the next line, and a protected operand after it is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r7 &> \\"$'\n'"/tmp/cont-r7.log /etc/cont-r7" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+test_case "EXT-CONT-R8: an inside Trash operand, a word-form duplication whose file is on the next line, and a protected operand after it is refused" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/cont-r8 >& \\"$'\n'"/tmp/cont-r8.log /etc/cont-r8" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*protected list" "$RMT_HOME_ENV"
+# In X1, A1 and A2 the canonicalizer already reads the Trash call or the unlink as a command start, so
+# the Trash or rm step refuses the path first.
+test_case "EXT-CONT-X1: a continuation between a wrapper option and its argument, before a Trash call on a protected path, is refused" \
+  "$(bash_payload $'nice -n \\\n5 trash /etc/cont-x1')" 2 "BLOCK-TRASH-003.*protected list"
+test_case "EXT-CONT-X2: a continuation after a wrapper word, before its option and a Trash call on a protected path, is refused" \
+  "$(bash_payload $'nice \\\n-n 5 trash /etc/cont-x2')" 2 "BLOCK-TRASH-003.*protected list"
+test_case "EXT-CONT-X3: a continuation after a keyword, before a Trash call on a protected path, is refused" \
+  "$(bash_payload $'if true; then \\\ntrash /etc/cont-x3; fi')" 2 "BLOCK-TRASH-003.*protected list"
+test_case "EXT-CONT-A1: a continuation inside an assignment's value, before a Trash call on a protected path, is refused" \
+  "$(bash_payload $'CONT_A1=\\\n1 trash /etc/cont-a1')" 2 "BLOCK-TRASH-003.*protected list"
 test_case "EXT-CONT-A2: a continuation inside an append-form assignment's value, before an unlink of an outside path, is refused" \
   "$(bash_payload $'CONT_A2+=\\\n1 unlink /tmp/cont-a2')" 2 "BLOCK-TRASH-001"
 test_case "EXT-CONT-A3: a continuation after a whole assignment, before a recursive rm of an outside path, is refused" \
   "$(bash_payload $'CONT_A3=1 \\\nrm -rf /tmp/cont-a3')" 2 "BLOCK-TRASH-001"
 test_case "EXT-CONT-T1: a run of three backslashes inside a word that is then not a Trash verb is allowed (the joined reading keeps the literal backslash)" \
   "$(bash_payload $'tr\\\\\\\nash /tmp/cont-t1')" 0
-test_case "EXT-CONT-T2: a run of three backslashes after an echo word, then an inside Trash call at the next line's start, is refused (a declared over-block)" \
-  "$(bash_payload "echo cont-t2 \\\\\\"$'\n'"trash ${SEG_FH}/Claude/cont-t2" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*${CONT_RE}" "$RMT_HOME_ENV"
-test_case "EXT-CONT-T3: a Trash call carrying a flag and a run of three backslashes before a newline is refused" \
-  "$(bash_payload $'trash -v \\\\\\\n/tmp/cont-t3')" 2 "BLOCK-TRASH-003"
-test_case "EXT-CONT-K1: a comment that ends in a backslash continues nothing: a Trash call on an outside path on the next line is refused" \
-  "$(bash_payload $'echo cont-k1 # note \\\ntrash /tmp/cont-k1')" 2 "BLOCK-TRASH-003"
-test_case "EXT-CONT-K2: a comment that ends in a backslash, then an inside Trash call on the next line, is refused (a declared over-block)" \
-  "$(bash_payload "echo cont-k2 # note \\"$'\n'"trash ${SEG_FH}/Claude/cont-k2" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*${CONT_RE}" "$RMT_HOME_ENV"
+test_case "EXT-CONT-T2: a run of three backslashes after an echo word, then an inside Trash call at the next line's start, is allowed" \
+  "$(bash_payload "echo cont-t2 \\\\\\"$'\n'"trash ${SEG_FH}/Claude/cont-t2" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+test_case "EXT-CONT-T3: a Trash call carrying a flag and a run of three backslashes before a newline names a relative path that begins with a literal backslash, and is allowed" \
+  "$(bash_payload $'trash -v \\\\\\\n/tmp/cont-t3')" 0
+test_case "EXT-CONT-K1: a comment that ends in a backslash continues nothing: a Trash call on a protected path on the next line is refused" \
+  "$(bash_payload $'echo cont-k1 # note \\\ntrash /etc/cont-k1')" 2 "BLOCK-TRASH-003.*protected list"
+test_case "EXT-CONT-K2: a comment that ends in a backslash, then an inside Trash call on the next line, is allowed" \
+  "$(bash_payload "echo cont-k2 # note \\"$'\n'"trash ${SEG_FH}/Claude/cont-k2" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
 test_case "EXT-CONT-K3: a comment that ends in a backslash, then an rm whose command word a continuation splits, is refused (the comment-aware reading)" \
   "$(bash_payload $'echo cont-k3 # note \\\nr\\\nm -rf /tmp/cont-k3')" 2 "BLOCK-TRASH-001.*${CONT_RE}"
 test_case "EXT-CONT-K4: a comment that ends in a backslash, then a wrapper and its option spread over continued lines before a Trash call, is refused (the comment-aware reading)" \
-  "$(bash_payload $'echo cont-k4 # note \\\nnice \\\n-n 5 trash /tmp/cont-k4')" 2 "BLOCK-TRASH-003.*${CONT_RE}"
+  "$(bash_payload $'echo cont-k4 # note \\\nnice \\\n-n 5 trash /etc/cont-k4')" 2 "BLOCK-TRASH-003.*protected list"
 test_case "EXT-CONT-K5: a comment reached through a continuation, ending in a backslash, then a split rm command word, is refused" \
   "$(bash_payload $'echo cont-k5 \\\n# note \\\nr\\\nm -rf /tmp/cont-k5')" 2 "BLOCK-TRASH-001.*${CONT_RE}"
 test_case "EXT-CONT-K6: two comments that end in a backslash, then a split rm command word after the second, is refused" \
@@ -952,9 +955,9 @@ test_case "EXT-CONT-K8: a comment carrying an apostrophe and ending in a backsla
 test_case "EXT-CONT-K9: a comment carrying an apostrophe and ending in a backslash, then an rm of an outside path on the next line, is refused" \
   "$(bash_payload $'echo cont-k9 # don\'t \\\nrm -rf /tmp/cont-k9')" 2 "BLOCK-TRASH-001"
 test_case "EXT-CONT-K10: a comment that ends in a backslash, then a Trash call whose command word a continuation splits, is refused" \
-  "$(bash_payload $'echo cont-k10 # note \\\ntr\\\nash /tmp/cont-k10')" 2 "BLOCK-TRASH-003.*${CONT_RE}"
+  "$(bash_payload $'echo cont-k10 # note \\\ntr\\\nash /etc/cont-k10')" 2 "BLOCK-TRASH-003.*protected list"
 test_case "EXT-CONT-K11: a comment that ends in a backslash, then a Finder delete whose command word a continuation splits, is refused" \
-  "$(bash_payload $'echo cont-k11 # note \\\nosa\\\nscript -e \'tell application "Finder" to delete POSIX file "/tmp/cont-k11"\'')" 2 "BLOCK-TRASH-003.*${CONT_RE}"
+  "$(bash_payload $'echo cont-k11 # note \\\nosa\\\nscript -e \'tell application "Finder" to delete POSIX file "/etc/cont-k11"\'')" 2 "BLOCK-TRASH-003.*protected list"
 test_case "EXT-CONT-KP1: a continued line whose hash sits inside a quoted span, then a split rm command word the shell reads as an argument, is refused (a declared over-block)" \
   "$(bash_payload $'echo "cont-kp1 #" \\\nr\\\nm -rf /tmp/cont-kp1')" 2 "BLOCK-TRASH-001.*${CONT_RE}"
 test_case "EXT-CONT-KP2: a continued line whose hash opens no word, then a split rm command word the shell reads as an argument, is refused (a declared over-block)" \
@@ -973,7 +976,7 @@ test_case "EXT-CONT-CAP2: nine continued lines that carry a hash and no deletion
 test_case "EXT-CONT-CAP3: eight continued lines that carry a hash, then a split rm command word, is refused by the eighth reading" \
   "$(bash_payload "$(cont_cap_lines 8)"$'\nr\\\nm -rf /tmp/cont-cap3')" 2 "BLOCK-TRASH-001.*rm, rmdir or unlink invocation"
 test_case "EXT-CONT-CAP4: nine continued lines that carry a hash, then a split Trash command word, is refused at the bound of 8 readings" \
-  "$(bash_payload "$(cont_cap_lines 9)"$'\ntr\\\nash /tmp/cont-cap4')" 2 "BLOCK-TRASH-003.*more than 8 continued lines"
+  "$(bash_payload "$(cont_cap_lines 9)"$'\ntr\\\nash /etc/cont-cap4')" 2 "BLOCK-TRASH-003.*protected list"
 test_case "EXT-CONT-E1: an even run of backslashes continues nothing: an inside Trash call on the next line is allowed" \
   "$(bash_payload "echo cont-e1 \\\\"$'\n'"trash ${SEG_FH}/Claude/cont-e1" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
 test_case "EXT-CONT-E2: an even run of backslashes inside a word continues nothing, so no deletion verb is formed, and is allowed" \
@@ -991,19 +994,37 @@ test_case "EXT-CONT-N4: a double-quoted commit message continued with a backslas
   "$(bash_payload $'git commit -m "fix the hook \\\nrm -rf build"')" 2 "BLOCK-TRASH-001"
 test_case "EXT-CONT-N5: a quoted here-document commit message whose body line ends in a backslash, then a deletion line, is allowed" \
   "$(bash_payload $'git commit -F - <<\'EOF\'\nfix the hook \\\nrm -rf build\nEOF')" 0
-test_case "EXT-CONT-EOF1: a Trash call carrying only a flag and ending the command in a continuation backslash is refused" \
-  "$(bash_payload 'trash -v \')" 2 "BLOCK-TRASH-003.*does not name all its targets"
+test_case "EXT-CONT-EOF1: a Trash call carrying only a flag and ending the command in a continuation backslash is allowed" \
+  "$(bash_payload 'trash -v \')" 0
 test_case "EXT-CONT-EOF2: an rm carrying only a flag and ending the command in a continuation backslash is refused" \
   "$(bash_payload 'rm -f \')" 2 "BLOCK-TRASH-001.*does not name all its targets"
-test_case "EXT-CONT-EOF3: an inside Trash operand and a continuation backslash ending the command is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/cont-eof3 \\" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-CONT-EOF4: an inside Trash operand, a descriptor duplication and a continuation backslash ending the command is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/cont-eof4 2>&1 \\" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
-test_case "EXT-CONT-EOF5: an inside Trash operand and a descriptor duplication left without its word at the command's end is refused" \
-  "$(bash_payload "trash ${SEG_FH}/Claude/cont-eof5 2>&" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*does not name all its targets" "$RMT_HOME_ENV"
+test_case "EXT-CONT-EOF3: an inside Trash operand and a continuation backslash ending the command is allowed" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/cont-eof3 \\" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+test_case "EXT-CONT-EOF4: an inside Trash operand, a descriptor duplication and a continuation backslash ending the command is allowed" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/cont-eof4 2>&1 \\" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+test_case "EXT-CONT-EOF5: an inside Trash operand and a descriptor duplication left without its word at the command's end is allowed" \
+  "$(bash_payload "trash ${SEG_FH}/Claude/cont-eof5 2>&" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
 
 # The mutant pairs. Each copy differs from the hook by exactly its marked line, shown live first;
-# each sentinel, refused through the hook, is allowed through its copy.
+# each sentinel, refused through the hook, is allowed through its copy. An rm is refused with or
+# without a readable operand, so the walk's two markers are held by seg_names instead: the copy still
+# refuses, and no longer names the target.
+seg_names() { # $1 = arm label  $2 = copy  $3 = command  $4 = pattern the hook's refusal carries
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
+  local p with without
+  if ! ra_live "$2"; then
+    /usr/bin/printf 'FAIL: %s the copy is not live (it does not differ from the hook by exactly its one marked line, or does not parse)\n' "$1"
+    FAIL=$((FAIL + 1)); return
+  fi
+  p="$(bash_payload "$3")"
+  with="$(/usr/bin/printf '%s' "$p" | /bin/bash "$HOOK" 2>&1 >/dev/null)"
+  without="$(/usr/bin/printf '%s' "$p" | /bin/bash "$2" 2>&1 >/dev/null)"
+  if /usr/bin/grep -qE "$4" <<<"$with" && ! /usr/bin/grep -qE "$4" <<<"$without"; then
+    /usr/bin/printf 'PASS: %s only the hook names the target, so its marked line reads it\n' "$1"; PASS=$((PASS + 1))
+  else
+    /usr/bin/printf 'FAIL: %s\n  hook: %s\n  copy: %s\n' "$1" "$with" "$without"; FAIL=$((FAIL + 1))
+  fi
+}
 seg_dir="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/rmt-seg.XXXXXX" 2>/dev/null)" || seg_dir=""
 seg_armed() { # $1 = arm label  $2 = copy  $3 = command -> refused through the copy
   if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
@@ -1029,118 +1050,38 @@ else
   /bin/cp "${HOOK_DIR}/lib/dep-resolve.sh" "${HOOK_DIR}/lib/command-position.awk" "${seg_dir}/lib/"
   /usr/bin/sed -e "$SEG_SED_WALK" "$HOOK" > "${seg_dir}/block-rm-prefer-trash-segwalk.sh"
   /usr/bin/sed -e "$SEG_SED_VERB" "$HOOK" > "${seg_dir}/block-rm-prefer-trash-segverb.sh"
-  /usr/bin/sed -e 's/^\([[:space:]]*\)if \[ -n "\$(extract_bare_segments trash)" ]; then  # M-TRASH-BARETRASH$/\1if false; then  # M-TRASH-BARETRASH/' \
-    "$HOOK" > "${seg_dir}/block-rm-prefer-trash-baretrash.sh"
   /usr/bin/sed -e 's/^\([[:space:]]*\)if matches .*  # M-TRASH-BARERM$/\1if false; then  # M-TRASH-BARERM/' \
     "$HOOK" > "${seg_dir}/block-rm-prefer-trash-barerm.sh"
   /usr/bin/sed -e 's/^\([[:space:]]*\)EXCISED\$'"'"'\\n'"'"'?\*) COMMAND=.*$/\1EXCISED$'"'"'\\n'"'"'?*) : ;;/' \
     "$HOOK" > "${seg_dir}/block-rm-prefer-trash-nohd.sh"
-  for seg_mk in RECCONT RECWORD RECBOTH REDIRAMP BOTHREDIR CONTLINE CONTUNJ CONTJOIN CONTCOMM; do
+  for seg_mk in REDIRAMP BOTHREDIR CONTLINE CONTJOIN CONTCOMM; do
     /usr/bin/sed -e 's/^\([[:space:]]*\).*  # M-TRASH-'"$seg_mk"'$/\1# M-TRASH-'"$seg_mk"' (removed)/' \
       "$HOOK" > "${seg_dir}/block-rm-prefer-trash-${seg_mk}.sh"
   done
-  # DEC — the three per-form readings removed together, so only the continuation rule can refuse.
-  /usr/bin/sed -e 's/^\([[:space:]]*\).*  # M-TRASH-RECCONT$/\1# M-TRASH-RECCONT (removed)/' \
-    -e 's/^\([[:space:]]*\).*  # M-TRASH-RECWORD$/\1# M-TRASH-RECWORD (removed)/' \
-    -e 's/^\([[:space:]]*\).*  # M-TRASH-RECBOTH$/\1# M-TRASH-RECBOTH (removed)/' \
-    "$HOOK" > "${seg_dir}/block-rm-prefer-trash-noperform.sh"
   ra_pair "EXT-SEG-MUT-SEGWALK-G1:" "${seg_dir}/block-rm-prefer-trash-segwalk.sh" 'git status && rm -rf /tmp/seg-g1'
-  ra_pair "EXT-SEG-MUT-SEGWALK-G5:" "${seg_dir}/block-rm-prefer-trash-segwalk.sh" 'git status ; trash /tmp/seg-g5'
+  ra_pair "EXT-SEG-MUT-SEGWALK-G5:" "${seg_dir}/block-rm-prefer-trash-segwalk.sh" 'git status ; trash /etc/seg-g5'
   ra_pair "EXT-SEG-MUT-SEGVERB-T1:" "${seg_dir}/block-rm-prefer-trash-segverb.sh" 'rm -f ; unlink /tmp/seg-t1'
-  ra_pair "EXT-SEG-MUT-SEGVERB-T2:" "${seg_dir}/block-rm-prefer-trash-segverb.sh" 'rm -f && trash /tmp/seg-t2'
-  ra_pair "EXT-SEG-MUT-SEGVERB-T4:" "${seg_dir}/block-rm-prefer-trash-segverb.sh" $'rm ; osascript -e \'tell application "Finder" to delete POSIX file "/tmp/seg-t4"\''
-  ra_pair "EXT-SEG-MUT-BARETRASH-B1:" "${seg_dir}/block-rm-prefer-trash-baretrash.sh" 'trash'
-  ra_pair "EXT-SEG-MUT-BARETRASH-B2:" "${seg_dir}/block-rm-prefer-trash-baretrash.sh" 'trash -v'
-  # The six sentinels below are single-line (re-based for the continuation rule, EXT-CONT): one that
-  # continued onto a second line is refused by that rule through every one of these copies. Their
-  # refusal through the hook is EXT-CONT-EOF1 to EOF5 and EXT-SEG-P10.
-  ra_pair "EXT-SEG-MUT-BARETRASH-B7:" "${seg_dir}/block-rm-prefer-trash-baretrash.sh" 'trash -v \'
+  ra_pair "EXT-SEG-MUT-SEGVERB-T2:" "${seg_dir}/block-rm-prefer-trash-segverb.sh" 'rm -f && trash /etc/seg-t2'
+  ra_pair "EXT-SEG-MUT-SEGVERB-T4:" "${seg_dir}/block-rm-prefer-trash-segverb.sh" $'rm ; osascript -e \'tell application "Finder" to delete POSIX file "/etc/seg-t4"\''
   ra_pair "EXT-SEG-MUT-BARERM-P1:" "${seg_dir}/block-rm-prefer-trash-barerm.sh" 'rm -f'
   ra_pair "EXT-SEG-MUT-BARERM-P2:" "${seg_dir}/block-rm-prefer-trash-barerm.sh" '( rm -rf )'
   ra_pair "EXT-SEG-MUT-BARERM-T7:" "${seg_dir}/block-rm-prefer-trash-barerm.sh" 'rm -f \'
-  ra_pair "EXT-SEG-MUT-RECCONT-B8:" "${seg_dir}/block-rm-prefer-trash-RECCONT.sh" 'trash seg-mut-b8 \'
-  ra_pair "EXT-SEG-MUT-RECCONT-B9:" "${seg_dir}/block-rm-prefer-trash-RECCONT.sh" 'trash seg-mut-b9 2>&1 \'
-  ra_pair "EXT-SEG-MUT-RECWORD-B19:" "${seg_dir}/block-rm-prefer-trash-RECWORD.sh" 'trash seg-mut-b19 2>&'
-  ra_pair "EXT-SEG-MUT-RECBOTH-B16:" "${seg_dir}/block-rm-prefer-trash-RECBOTH.sh" 'trash seg-mut-b16 &>/dev/null ; '
-  # EXT-CONT: the continuation rule's four markers — the rule itself (CONTLINE), its reading of the
-  # command as judged (CONTUNJ), its joined reading (CONTJOIN) and its comment-aware readings
-  # (CONTCOMM). The CONTUNJ pair's sentinel carries no comment: a comment-aware reading also sees a
-  # verb on the line after a comment, so a sentinel with one no longer isolates the reading as judged.
+  # EXT-CONT: the continuation rule's three markers — the rule itself (CONTLINE), its joined reading
+  # (CONTJOIN) and its comment-aware readings (CONTCOMM).
   ra_pair "EXT-CONT-MUT-CONTLINE-W1:" "${seg_dir}/block-rm-prefer-trash-CONTLINE.sh" $'r\\\nm -rf /tmp/cont-w1'
-  ra_pair "EXT-CONT-MUT-CONTLINE-W4:" "${seg_dir}/block-rm-prefer-trash-CONTLINE.sh" $'tr\\\nash /tmp/cont-w4'
-  ra_pair "EXT-CONT-MUT-CONTLINE-W6:" "${seg_dir}/block-rm-prefer-trash-CONTLINE.sh" $'osa\\\nscript -e \'tell application "Finder" to delete POSIX file "/tmp/cont-w6"\''
+  ra_pair "EXT-CONT-MUT-CONTLINE-W4:" "${seg_dir}/block-rm-prefer-trash-CONTLINE.sh" $'tr\\\nash /etc/cont-w4'
+  ra_pair "EXT-CONT-MUT-CONTLINE-W6:" "${seg_dir}/block-rm-prefer-trash-CONTLINE.sh" $'osa\\\nscript -e \'tell application "Finder" to delete POSIX file "/etc/cont-w6"\''
   ra_pair "EXT-CONT-MUT-CONTJOIN-W1:" "${seg_dir}/block-rm-prefer-trash-CONTJOIN.sh" $'r\\\nm -rf /tmp/cont-w1'
-  ra_pair "EXT-CONT-MUT-CONTJOIN-X2:" "${seg_dir}/block-rm-prefer-trash-CONTJOIN.sh" $'nice \\\n-n 5 trash /tmp/cont-x2'
-  ra_pair "EXT-CONT-MUT-CONTUNJ-J1:" "${seg_dir}/block-rm-prefer-trash-CONTUNJ.sh" $'echo cont-mut-j1 \\\ntrash cont-mut-j1'
-  ra_pair "EXT-CONT-MUT-CONTUNJ-T2:" "${seg_dir}/block-rm-prefer-trash-CONTUNJ.sh" $'echo cont-mut-t2 \\\\\\\ntrash cont-mut-t2'
+  ra_pair "EXT-CONT-MUT-CONTJOIN-X2:" "${seg_dir}/block-rm-prefer-trash-CONTJOIN.sh" $'nice \\\n-n 5 trash /etc/cont-x2'
   ra_pair "EXT-CONT-MUT-CONTCOMM-K3:" "${seg_dir}/block-rm-prefer-trash-CONTCOMM.sh" $'echo cont-mut-k3 # note \\\nr\\\nm -rf /tmp/cont-k3'
-  ra_pair "EXT-CONT-MUT-CONTCOMM-K4:" "${seg_dir}/block-rm-prefer-trash-CONTCOMM.sh" $'echo cont-mut-k4 # note \\\nnice \\\n-n 5 trash /tmp/cont-k4'
-  # DEC: through the copy without the three per-form readings (shown live: exactly three lines differ,
-  # and it parses), each continued arm is refused by the continuation rule alone.
-  cont_decides() { # $1 = arm label  $2 = command (fixture home and working directory)
-    if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
-    local rc=0 err n
-    n="$(/usr/bin/diff "$HOOK" "${seg_dir}/block-rm-prefer-trash-noperform.sh" 2>/dev/null | /usr/bin/grep -c '^[<>]' || true)"
-    if [ "$n" != 6 ] || ! /bin/bash -n "${seg_dir}/block-rm-prefer-trash-noperform.sh" 2>/dev/null; then
-      /usr/bin/printf 'FAIL: %s the copy without the per-form readings is not live (%s differing lines, expected 6, or it does not parse)\n' "$1" "${n:-none}"
-      FAIL=$((FAIL + 1)); return
-    fi
-    err="$(/usr/bin/printf '%s' "$(bash_payload "$2" "$RMT_FIXTURE_CWD")" | /usr/bin/env "$RMT_HOME_ENV" /bin/bash "${seg_dir}/block-rm-prefer-trash-noperform.sh" 2>&1 >/dev/null)" || rc="$?"
-    if [ "$rc" = 2 ] && /usr/bin/grep -qE "BLOCK-TRASH-003.*${CONT_RE}" <<<"$err"; then
-      /usr/bin/printf 'PASS: %s without the per-form readings the continuation rule refuses it\n' "$1"
-      PASS=$((PASS + 1))
-    else
-      /usr/bin/printf 'FAIL: %s without the per-form readings it was not refused by the continuation rule (exit=%s): %s\n' "$1" "$rc" "$err"
-      FAIL=$((FAIL + 1))
-    fi
-  }
-  cont_nl=$'\n'
-  cont_decides "EXT-CONT-DEC-B8:" "trash ${SEG_FH}/Claude/seg-b8 \\${cont_nl}/tmp/seg-b8"
-  cont_decides "EXT-CONT-DEC-B9:" "trash ${SEG_FH}/Claude/seg-b9 2>&1 \\${cont_nl}/tmp/seg-b9"
-  cont_decides "EXT-CONT-DEC-B13:" "trash ${SEG_FH}/Claude/seg-b13 >&2 \\${cont_nl}/tmp/seg-b13"
-  cont_decides "EXT-CONT-DEC-B14:" "trash ${SEG_FH}/Claude/seg-b14 2>& 1 \\${cont_nl}/tmp/seg-b14"
-  cont_decides "EXT-CONT-DEC-B15:" "trash ${SEG_FH}/Claude/seg-b15 2>&- \\${cont_nl}/tmp/seg-b15"
-  cont_decides "EXT-CONT-DEC-B16:" "trash ${SEG_FH}/Claude/seg-b16 &>/dev/null \\${cont_nl}/tmp/seg-b16"
-  cont_decides "EXT-CONT-DEC-B17:" "trash ${SEG_FH}/Claude/seg-b17 &>>/dev/null \\${cont_nl}/tmp/seg-b17"
-  cont_decides "EXT-CONT-DEC-B18:" "trash ${SEG_FH}/Claude/seg-b18 &> /dev/null \\${cont_nl}/tmp/seg-b18"
-  cont_decides "EXT-CONT-DEC-B19:" "trash ${SEG_FH}/Claude/seg-b19 2>& \\${cont_nl}1 /tmp/seg-b19"
-  cont_decides "EXT-CONT-DEC-B20:" "trash ${SEG_FH}/Claude/seg-b20 >| \\${cont_nl}seg-b20-log /tmp/seg-b20"
-  cont_decides "EXT-CONT-DEC-P6:" "trash ${SEG_FH}/Claude/seg-p6a \\${cont_nl}${SEG_FH}/Claude/seg-p6b"
-  cont_decides "EXT-CONT-DEC-P9:" "trash ${SEG_FH}/Claude/seg-p9 && echo done \\${cont_nl}more"
-  cont_decides "EXT-CONT-DEC-R1:" "trash ${SEG_FH}/Claude/cont-r1 >/dev/null \\${cont_nl}/tmp/cont-r1"
-  cont_decides "EXT-CONT-DEC-R2:" "trash ${SEG_FH}/Claude/cont-r2 >>/dev/null \\${cont_nl}/tmp/cont-r2"
-  cont_decides "EXT-CONT-DEC-R3:" "trash ${SEG_FH}/Claude/cont-r3 >|/dev/null \\${cont_nl}/tmp/cont-r3"
-  cont_decides "EXT-CONT-DEC-R4:" "trash ${SEG_FH}/Claude/cont-r4 >&/dev/null \\${cont_nl}/tmp/cont-r4"
-  cont_decides "EXT-CONT-DEC-R5:" "trash ${SEG_FH}/Claude/cont-r5 > \\${cont_nl}/tmp/cont-r5.log /tmp/cont-r5"
-  cont_decides "EXT-CONT-DEC-R6:" "trash ${SEG_FH}/Claude/cont-r6 >> \\${cont_nl}/tmp/cont-r6.log /tmp/cont-r6"
-  cont_decides "EXT-CONT-DEC-R7:" "trash ${SEG_FH}/Claude/cont-r7 &> \\${cont_nl}/tmp/cont-r7.log /tmp/cont-r7"
-  cont_decides "EXT-CONT-DEC-R8:" "trash ${SEG_FH}/Claude/cont-r8 >& \\${cont_nl}/tmp/cont-r8.log /tmp/cont-r8"
-  ra_pair "EXT-SEG-MUT-REDIRAMP-B10:" "${seg_dir}/block-rm-prefer-trash-REDIRAMP.sh" 'trash seg-mut-b10 2>&1 /tmp/seg-b10'
-  ra_pair "EXT-SEG-MUT-BOTHREDIR-B11:" "${seg_dir}/block-rm-prefer-trash-BOTHREDIR.sh" 'trash seg-mut-b11 &>/dev/null /tmp/seg-b11'
+  ra_pair "EXT-CONT-MUT-CONTCOMM-K4:" "${seg_dir}/block-rm-prefer-trash-CONTCOMM.sh" $'echo cont-mut-k4 # note \\\nnice \\\n-n 5 trash /etc/cont-k4'
+  seg_names "EXT-SEG-MUT-REDIRAMP-R10:" "${seg_dir}/block-rm-prefer-trash-REDIRAMP.sh" 'rm -f 2>&1 /tmp/seg-r10' "${SEG_OUT}/tmp/seg-r10"
+  seg_names "EXT-SEG-MUT-BOTHREDIR-R11:" "${seg_dir}/block-rm-prefer-trash-BOTHREDIR.sh" 'rm -f &>/dev/null /tmp/seg-r11' "${SEG_OUT}/tmp/seg-r11"
   seg_armed "EXT-SEG-INT1-C4:" "${seg_dir}/block-rm-prefer-trash-nohd.sh" "$SEG_C4"
   seg_armed "EXT-SEG-INT1-C7:" "${seg_dir}/block-rm-prefer-trash-nohd.sh" "$SEG_C7"
   seg_armed "EXT-SEG-INT1-C8:" "${seg_dir}/block-rm-prefer-trash-nohd.sh" "$SEG_C8"
   seg_armed "EXT-SEG-INT1-C11:" "${seg_dir}/block-rm-prefer-trash-nohd.sh" "$SEG_C11"
   case "${seg_dir##*/}" in rmt-seg.*) /bin/rm -rf "$seg_dir" ;; esac
-fi
-
-# The keg coupling shown load-bearing (#8123 FM-3). The keg-only location reaches the segment walk
-# through walk_segments(), the walk's one call site, so every mode receives it. A copy whose call
-# site drops it, shown live first (one line from the hook, and it parses), allows both sentinels:
-# the Step-3 verb test still fires, but neither the operand walk nor the target-less walk can see
-# the call.
-keg_dir="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/rmt-keg.XXXXXX" 2>/dev/null)" || keg_dir=""
-if [ -z "$keg_dir" ]; then
-  /usr/bin/printf 'FAIL: AC-AP-MUT-KEG pairs could not create a sandbox, so they did not run\n'
-  FAIL=$((FAIL + 1))
-else
-  /bin/mkdir -p "${keg_dir}/lib"
-  /bin/cp "${HOOK_DIR}/lib/dep-resolve.sh" "${HOOK_DIR}/lib/command-position.awk" "${keg_dir}/lib/"
-  /usr/bin/sed -e 's/ -v keg="\$TRASH_KEG_DIR"\(.*  # M-TRASH-KEG\)$/\1/' \
-    "$HOOK" > "${keg_dir}/block-rm-prefer-trash-keg.sh"
-  ra_pair "AC-AP-MUT-KEG-016:" "${keg_dir}/block-rm-prefer-trash-keg.sh" "${RMT_KEG} /tmp/rmt-keg-016"
-  ra_pair "AC-AP-MUT-KEG-016d:" "${keg_dir}/block-rm-prefer-trash-keg.sh" "${RMT_KEG}"
-  case "${keg_dir##*/}" in rmt-keg.*) /bin/rm -rf "$keg_dir" ;; esac
 fi
 
 # ----- CWD-*: a relative target is judged from the directory the command can be in -----
@@ -1155,63 +1096,47 @@ RMT_OUTSIDE="/nonexistent/rm-trash-outside"
 RMT_INSIDE_SUB="${RMT_FIXTURE_HOME}/Claude/sub"
 
 # -- Followed: a change into a directory outside the workspace root --
-test_case "CWD-01: trash of a relative target after cd outside the workspace blocks (BLOCK-TRASH-003)" \
-  "$(bash_payload 'cd '"$RMT_OUTSIDE"' && trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
+test_case "CWD-01: rm of a relative target after cd outside the workspace blocks (BLOCK-TRASH-001)" \
+  "$(bash_payload 'cd '"$RMT_OUTSIDE"' && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
 test_case "CWD-02: rm -r of a relative target after cd outside names the outside path (BLOCK-TRASH-001)" \
   "$(bash_payload 'cd '"$RMT_OUTSIDE"' && rm -r victim' "$RMT_FIXTURE_CWD")" 2 \
   "BLOCK-TRASH-001.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
-test_case "CWD-03: pushd outside then trash a relative target blocks" \
-  "$(bash_payload 'pushd '"$RMT_OUTSIDE"' && trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
-test_case "CWD-04: a subshell group that changes directory outside blocks its relative trash" \
-  "$(bash_payload '( cd '"$RMT_OUTSIDE"' && trash victim )' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
-test_case "CWD-05: cd -- outside then trash a relative target blocks (option terminator on cd)" \
-  "$(bash_payload 'cd -- '"$RMT_OUTSIDE"' && trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
-test_case "CWD-06: cd outside then trash -- relative target blocks (option terminator on trash)" \
-  "$(bash_payload 'cd '"$RMT_OUTSIDE"' && trash -- victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
+test_case "CWD-03: pushd outside then rm a relative target blocks" \
+  "$(bash_payload 'pushd '"$RMT_OUTSIDE"' && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
+test_case "CWD-04: a subshell group that changes directory outside blocks its relative rm" \
+  "$(bash_payload '( cd '"$RMT_OUTSIDE"' && rm victim )' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
+test_case "CWD-05: cd -- outside then rm a relative target blocks (option terminator on cd)" \
+  "$(bash_payload 'cd -- '"$RMT_OUTSIDE"' && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
+test_case "CWD-06: cd outside then rm -- relative target blocks (option terminator on rm)" \
+  "$(bash_payload 'cd '"$RMT_OUTSIDE"' && rm -- victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
 test_case "CWD-07: rm -- of a dash-led operand is judged as an operand, not skipped as a flag" \
   "$(bash_payload 'cd '"$RMT_OUTSIDE"' && rm -- -victim' "$RMT_FIXTURE_CWD")" 2 \
   "BLOCK-TRASH-001.*Path: ${RMT_OUTSIDE}/-victim" "$RMT_HOME_ENV"
 test_case "CWD-08: a chain of relative cd .. that climbs out of the workspace blocks" \
-  "$(bash_payload 'cd ../../.. && cd .. && trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*Path: ${RMT_FIXTURE_HOME}/victim" "$RMT_HOME_ENV"
-test_case "CWD-09: bare cd goes to HOME, outside the workspace, and blocks a relative trash" \
-  "$(bash_payload 'cd && trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*Path: ${RMT_FIXTURE_HOME}/victim" "$RMT_HOME_ENV"
-test_case "CWD-10: cd to a home-relative directory outside the workspace blocks a relative trash" \
-  "$(bash_payload 'cd ~/elsewhere && trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*Path: ${RMT_FIXTURE_HOME}/elsewhere/victim" "$RMT_HOME_ENV"
-test_case "CWD-11: a semicolon-joined cd outside still blocks the relative trash after it" \
-  "$(bash_payload 'cd '"$RMT_OUTSIDE"'; trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
-test_case "CWD-12: a change repeated by a function call blocks a relative trash in the function body" \
-  "$(bash_payload 'f() { trash victim; }; cd '"$RMT_OUTSIDE"'; f' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
+  "$(bash_payload 'cd ../../.. && cd .. && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*Path: ${RMT_FIXTURE_HOME}/victim" "$RMT_HOME_ENV"
+test_case "CWD-09: bare cd goes to HOME, outside the workspace, and blocks a relative rm" \
+  "$(bash_payload 'cd && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*Path: ${RMT_FIXTURE_HOME}/victim" "$RMT_HOME_ENV"
+test_case "CWD-10: cd to a home-relative directory outside the workspace blocks a relative rm" \
+  "$(bash_payload 'cd ~/elsewhere && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*Path: ${RMT_FIXTURE_HOME}/elsewhere/victim" "$RMT_HOME_ENV"
+test_case "CWD-11: a semicolon-joined cd outside still blocks the relative rm after it" \
+  "$(bash_payload 'cd '"$RMT_OUTSIDE"'; rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
+test_case "CWD-12: a change repeated by a function call blocks a relative rm in the function body" \
+  "$(bash_payload 'f() { rm victim; }; cd '"$RMT_OUTSIDE"'; f' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*Path: ${RMT_OUTSIDE}/victim" "$RMT_HOME_ENV"
 
 # -- Undeterminable: a change the hook cannot follow refuses a relative target under the
 #    existing strict policy, with the same rule ID and a reason naming the basis --
-test_case "CWD-13: cd to a variable operand makes a relative trash unresolvable" \
-  "$(bash_payload 'cd "$SCRATCH" && trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*working directory" "$RMT_HOME_ENV"
-test_case "CWD-14: cd - (previous directory) makes a relative trash unresolvable" \
-  "$(bash_payload 'cd - && trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*working directory" "$RMT_HOME_ENV"
-test_case "CWD-15: a directory-stack pushd form makes a relative trash unresolvable" \
-  "$(bash_payload 'pushd +1 && trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*working directory" "$RMT_HOME_ENV"
-test_case "CWD-16: popd makes a relative trash after it unresolvable" \
-  "$(bash_payload 'pushd '"$RMT_INSIDE_SUB"' && popd && trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*working directory" "$RMT_HOME_ENV"
-test_case "CWD-17: a relative cd repeated by a loop makes a relative trash unresolvable" \
-  "$(bash_payload 'for i in 1 2 3 4 5; do cd ..; done; trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*working directory" "$RMT_HOME_ENV"
+test_case "CWD-13: cd to a variable operand makes a relative rm unresolvable" \
+  "$(bash_payload 'cd "$SCRATCH" && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*working directory" "$RMT_HOME_ENV"
+test_case "CWD-14: cd - (previous directory) makes a relative rm unresolvable" \
+  "$(bash_payload 'cd - && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*working directory" "$RMT_HOME_ENV"
+test_case "CWD-15: a directory-stack pushd form makes a relative rm unresolvable" \
+  "$(bash_payload 'pushd +1 && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*working directory" "$RMT_HOME_ENV"
+test_case "CWD-16: popd makes a relative rm after it unresolvable" \
+  "$(bash_payload 'pushd '"$RMT_INSIDE_SUB"' && popd && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*working directory" "$RMT_HOME_ENV"
+test_case "CWD-17: a relative cd repeated by a loop makes a relative rm unresolvable" \
+  "$(bash_payload 'for i in 1 2 3 4 5; do cd ..; done; rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*working directory" "$RMT_HOME_ENV"
 test_case "CWD-18: a command that sets CDPATH makes a bare-name cd unresolvable" \
-  "$(bash_payload 'CDPATH=/nonexistent cd sub && trash victim' "$RMT_FIXTURE_CWD")" 2 \
-  "BLOCK-TRASH-003.*working directory" "$RMT_HOME_ENV"
+  "$(bash_payload 'CDPATH=/nonexistent cd sub && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*working directory" "$RMT_HOME_ENV"
 test_case "CWD-19: rm after an undeterminable cd is refused under BLOCK-TRASH-001" \
   "$(bash_payload 'cd "$SCRATCH" && rm victim' "$RMT_FIXTURE_CWD")" 2 \
   "BLOCK-TRASH-001.*working directory" "$RMT_HOME_ENV"
@@ -1222,16 +1147,16 @@ test_case "CWD-20 (control): trash of a relative target after cd inside the work
 test_case "CWD-21 (control): rm after cd inside redirects to Trash naming the path under that directory" \
   "$(bash_payload 'cd '"$RMT_INSIDE_SUB"' && rm victim' "$RMT_FIXTURE_CWD")" 2 \
   "BLOCK-TRASH-002.*: ${RMT_INSIDE_SUB}/victim" "$RMT_HOME_ENV"
-test_case "CWD-22 (control): a relative trash with no directory change allows, judged from the payload cwd" \
-  "$(bash_payload 'trash victim' "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+test_case "CWD-22 (control): a relative rm with no directory change is redirected to the Trash, judged from the payload cwd" \
+  "$(bash_payload 'rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 test_case "CWD-23 (control): an absolute inside target is unaffected by a cd outside" \
-  "$(bash_payload 'cd '"$RMT_OUTSIDE"' && trash '"$RMT_FIXTURE_HOME"'/Claude/foo.txt' "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+  "$(bash_payload 'cd '"$RMT_OUTSIDE"' && rm '"$RMT_FIXTURE_HOME"'/Claude/foo.txt' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 test_case "CWD-24 (control): a cd that comes AFTER the target on the line does not move it" \
-  "$(bash_payload 'cd '"$RMT_INSIDE_SUB"' && trash victim; cd '"$RMT_OUTSIDE"' && ls' "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+  "$(bash_payload 'cd '"$RMT_INSIDE_SUB"' && rm victim; cd '"$RMT_OUTSIDE"' && ls' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 test_case "CWD-25 (control): cd text inside a quoted string is content, not a directory change" \
-  "$(bash_payload 'echo "cd '"$RMT_OUTSIDE"' && x" && trash victim' "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
-test_case "CWD-26 (control): a relative cd that stays inside the workspace allows" \
-  "$(bash_payload 'cd .. && trash victim' "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+  "$(bash_payload 'echo "cd '"$RMT_OUTSIDE"' && x" && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
+test_case "CWD-26 (control): a relative cd that stays inside the workspace is redirected to the Trash" \
+  "$(bash_payload 'cd .. && rm victim' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 
 # ----- TILDE / NONLIT (#8123 AC3, Q4): a target word is judged as the shell will expand it -----
 #
@@ -1243,93 +1168,245 @@ test_case "CWD-26 (control): a relative cd that stays inside the workspace allow
 #            relative one. The word is read on the command as judged and again with its quotes and
 #            backslashes removed (FM-2). A name composed by an expansion is a declared residual
 #            (TILDE-P1). Another tilde prefix, or a zsh equals-word, is expanded where the hook does
-#            not look (R3). RM1-RM3 are the rm-family rule-ID moves this makes, -002 to -001.
+#            not look (R3).
 #   NONLIT   after the whole-word quote strip, a word carrying a brace, a backslash or a quote, a
 #            wholly-quoted word whose body begins with ~, and a dot-leading glob component are not
 #            literal (Q4): the shell acts on a different path from the one written. A quoted path
 #            with a space reaches the resolver as such words, because the walk splits on whitespace
-#            first. SENS is the plain spelling of NONLIT-01's destination; P1 to P5 are declared
-#            over-blocks; the Finder delete's path goes through the same resolver (P2). Inside a
+#            first. SENS is the plain spelling of NONLIT-01's destination; P1 and P3 to P5 are
+#            declared over-blocks. Inside a
 #            whole-word quote the shell keeps a backslash or a quote of the other kind, and the word
 #            is refused all the same (P3 to P5); a brace there is masked by the canonicalizer before
 #            the rule reads the word (CTL4).
 TL_OTHER="$RMT_FIXTURE_OTHER_HOME"
 TL_FH="$RMT_FIXTURE_HOME"
-test_case "TILDE-01: a home-relative Trash target after an earlier segment assigns HOME is refused" \
-  "$(bash_payload "HOME=${TL_OTHER}; trash ~/Claude/tl-01" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*names HOME" "$RMT_HOME_ENV"
+test_case "TILDE-01: a home-relative rm target after an earlier segment assigns HOME is refused" \
+  "$(bash_payload "HOME=${TL_OTHER}; rm ~/Claude/tl-01" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*names HOME" "$RMT_HOME_ENV"
 test_case "TILDE-02: the same after an exported HOME assignment is refused" \
-  "$(bash_payload "export HOME=${TL_OTHER}; trash ~/Claude/tl-02" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*names HOME" "$RMT_HOME_ENV"
-test_case "TILDE-03: the same with HOME as a prefix assignment on the Trash command is refused (declared over-approximation)" \
-  "$(bash_payload "HOME=${TL_OTHER} trash ~/Claude/tl-03" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*names HOME" "$RMT_HOME_ENV"
-test_case "TILDE-04: a home-relative cd after a HOME assignment leaves a relative Trash target unresolvable" \
-  "$(bash_payload "HOME=${TL_OTHER}; cd ~/Claude/sub && trash tl-04" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*working directory" "$RMT_HOME_ENV"
+  "$(bash_payload "export HOME=${TL_OTHER}; rm ~/Claude/tl-02" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*names HOME" "$RMT_HOME_ENV"
+test_case "TILDE-03: the same with HOME as a prefix assignment on the rm command is refused (declared over-approximation)" \
+  "$(bash_payload "HOME=${TL_OTHER} rm ~/Claude/tl-03" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*names HOME" "$RMT_HOME_ENV"
+test_case "TILDE-04: a home-relative cd after a HOME assignment leaves a relative rm target unresolvable" \
+  "$(bash_payload "HOME=${TL_OTHER}; cd ~/Claude/sub && rm tl-04" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*working directory" "$RMT_HOME_ENV"
 test_case "TILDE-05: a declaration builtin spelling the HOME name with an embedded double-quote pair is refused (FM-2)" \
-  "$(bash_payload "export \"HO\"ME=${TL_OTHER}; trash ~/Claude/tl-05" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*names HOME" "$RMT_HOME_ENV"
+  "$(bash_payload "export \"HO\"ME=${TL_OTHER}; rm ~/Claude/tl-05" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*names HOME" "$RMT_HOME_ENV"
 test_case "TILDE-06: a name-operand builtin spelling the HOME name with a backslash is refused (FM-2)" \
-  "$(bash_payload "printf -v H\\OME %s ${TL_OTHER}; trash ~/Claude/tl-06" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*names HOME" "$RMT_HOME_ENV"
+  "$(bash_payload "printf -v H\\OME %s ${TL_OTHER}; rm ~/Claude/tl-06" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*names HOME" "$RMT_HOME_ENV"
 test_case "TILDE-07: a declaration builtin spelling the HOME name with an embedded single-quote pair is refused (FM-2)" \
-  "$(bash_payload "typeset 'H'OME=${TL_OTHER}; trash ~/Claude/tl-07" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*names HOME" "$RMT_HOME_ENV"
-test_case "TILDE-P1: a HOME name composed by a parameter expansion is not seen (a declared residual, allowed)" \
-  "$(bash_payload "n=HO; export \${n}ME=${TL_OTHER}; trash ~/Claude/tl-p1" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
-test_case "TILDE-CTL1 (control): a home-relative inside Trash target on a line that does not name HOME is allowed" \
-  "$(bash_payload "trash ~/Claude/tl-c1" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+  "$(bash_payload "typeset 'H'OME=${TL_OTHER}; rm ~/Claude/tl-07" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*names HOME" "$RMT_HOME_ENV"
+test_case "TILDE-P1: a HOME name composed by a parameter expansion is not seen (a declared residual: read as inside)" \
+  "$(bash_payload "n=HO; export \${n}ME=${TL_OTHER}; rm ~/Claude/tl-p1" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
+test_case "TILDE-CTL1 (control): a home-relative inside rm target on a line that does not name HOME is redirected to the Trash" \
+  "$(bash_payload "rm ~/Claude/tl-c1" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 test_case "TILDE-CTL2 (control): names that only contain HOME do not count" \
-  "$(bash_payload "JAVA_HOME=/opt/j; HOMEBREW_NO_AUTO_UPDATE=1 trash ~/Claude/tl-c2" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
-test_case "TILDE-CTL3 (control): a home-relative cd into the workspace, then a relative Trash target, with no HOME on the line" \
-  "$(bash_payload "cd ~/Claude/sub && trash tl-c3" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+  "$(bash_payload "JAVA_HOME=/opt/j; HOMEBREW_NO_AUTO_UPDATE=1 rm ~/Claude/tl-c2" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
+test_case "TILDE-CTL3 (control): a home-relative cd into the workspace, then a relative rm target, with no HOME on the line" \
+  "$(bash_payload "cd ~/Claude/sub && rm tl-c3" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 test_case "TILDE-08: a user-name tilde prefix is refused (R3)" \
-  "$(bash_payload "trash ~root/tl-08" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*tilde prefix" "$RMT_HOME_ENV"
+  "$(bash_payload "rm ~root/tl-08" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*tilde prefix" "$RMT_HOME_ENV"
 test_case "TILDE-09: the previous-directory tilde prefix is refused (R3)" \
-  "$(bash_payload "trash ~-/tl-09" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*tilde prefix" "$RMT_HOME_ENV"
+  "$(bash_payload "rm ~-/tl-09" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*tilde prefix" "$RMT_HOME_ENV"
 test_case "TILDE-10: a zsh equals-word is refused (R3)" \
-  "$(bash_payload "trash =ls" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*equals-word" "$RMT_HOME_ENV"
-test_case "TILDE-CTL4 (control): a relative operand with a tilde past its first character is allowed" \
-  "$(bash_payload "trash tl-a~b" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
-test_case "TILDE-RM1: rm of a home-relative inside target on a line that names HOME is refused under -001 (moved from -002)" \
-  "$(bash_payload "HOME=${TL_OTHER}; rm ~/Claude/tl-rm1" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*names HOME" "$RMT_HOME_ENV"
-test_case "TILDE-RM2: rm of a user-name tilde target is refused under -001 (moved from -002)" \
-  "$(bash_payload "rm ~root/tl-rm2" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*tilde prefix" "$RMT_HOME_ENV"
-test_case "TILDE-RM3: rm of a relative target after a HOME-dependent cd on a line that names HOME is refused under -001 (moved from -002)" \
-  "$(bash_payload "HOME=${TL_OTHER}; cd ~/Claude/sub && rm tl-rm3" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*working directory" "$RMT_HOME_ENV"
+  "$(bash_payload "rm =ls" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*equals-word" "$RMT_HOME_ENV"
+test_case "TILDE-CTL4 (control): a relative operand with a tilde past its first character is redirected to the Trash" \
+  "$(bash_payload "rm tl-a~b" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 test_case "NONLIT-01: a dot-dot escape spelled with an empty quote pair inside the dot-dot is refused" \
-  "$(bash_payload "trash ${TL_FH}/Claude/.''./nl-01" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*not a literal word" "$RMT_HOME_ENV"
+  "$(bash_payload "rm ${TL_FH}/Claude/.''./nl-01" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*not a literal word" "$RMT_HOME_ENV"
 test_case "NONLIT-02: a dot-dot escape spelled with one dot backslash-escaped is refused" \
-  "$(bash_payload "trash ${TL_FH}/Claude/.\\./nl-02" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*not a literal word" "$RMT_HOME_ENV"
+  "$(bash_payload "rm ${TL_FH}/Claude/.\\./nl-02" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*not a literal word" "$RMT_HOME_ENV"
 # A brace word is built in an assignment first: bash 3.2 brace-expands a double-quoted string
 # inside a command substitution's argument list, which would hand the payload two words.
-NL_03="trash ${TL_FH}/Claude/{..,nl}/nl-03"
+NL_03="rm ${TL_FH}/Claude/{..,nl}/nl-03"
 NL_RM1="rm ${TL_FH}/Claude/{nl,rm1}"
 test_case "NONLIT-03: a brace word whose first expansion is a dot-dot escape is refused" \
-  "$(bash_payload "$NL_03" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*not a literal word" "$RMT_HOME_ENV"
+  "$(bash_payload "$NL_03" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*not a literal word" "$RMT_HOME_ENV"
 test_case "NONLIT-04: a wholly-quoted word whose body begins with a tilde is refused (R5: the shell keeps it literal)" \
-  "$(bash_payload "trash \"~/Claude/nl-04\"" "$RMT_OUTSIDE")" 2 "BLOCK-TRASH-003.*not a literal word" "$RMT_HOME_ENV"
+  "$(bash_payload "rm \"~/Claude/nl-04\"" "$RMT_OUTSIDE")" 2 "BLOCK-TRASH-001.*not a literal word" "$RMT_HOME_ENV"
 test_case "NONLIT-05: a dot-leading glob component is refused" \
-  "$(bash_payload "trash ${TL_FH}/Claude/.*/nl-05" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*not a literal word" "$RMT_HOME_ENV"
+  "$(bash_payload "rm ${TL_FH}/Claude/.*/nl-05" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*not a literal word" "$RMT_HOME_ENV"
 test_case "NONLIT-06: a quoted outside path with a space is refused (it was joined to the cwd as relative)" \
-  "$(bash_payload "trash \"${RMT_OUTSIDE}/nl six/x\"" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*not a literal word" "$RMT_HOME_ENV"
+  "$(bash_payload "rm \"${RMT_OUTSIDE}/nl six/x\"" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*not a literal word" "$RMT_HOME_ENV"
 test_case "NONLIT-SENS (sensitivity): the plain spelling of NONLIT-01's destination is refused" \
-  "$(bash_payload "trash ${TL_FH}/Claude/../nl-01" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*deletion outside" "$RMT_HOME_ENV"
-test_case "NONLIT-CTL1 (control): an unquoted glob inside the workspace stays literal and is allowed" \
-  "$(bash_payload "trash ${TL_FH}/Claude/nl-*.log" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
-test_case "NONLIT-CTL2 (control): a wholly-quoted inside operand is allowed" \
-  "$(bash_payload "trash \"${TL_FH}/Claude/nl-c2\"" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
-test_case "NONLIT-CTL3 (control): a dot-leading component with no glob character is allowed" \
-  "$(bash_payload "trash ${TL_FH}/Claude/.nl-hidden" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+  "$(bash_payload "rm ${TL_FH}/Claude/../nl-01" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*deletion outside" "$RMT_HOME_ENV"
+test_case "NONLIT-CTL1 (control): an unquoted glob inside the workspace stays literal and is redirected to the Trash" \
+  "$(bash_payload "rm ${TL_FH}/Claude/nl-*.log" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
+test_case "NONLIT-CTL2 (control): a wholly-quoted inside operand is redirected to the Trash" \
+  "$(bash_payload "rm \"${TL_FH}/Claude/nl-c2\"" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
+test_case "NONLIT-CTL3 (control): a dot-leading component with no glob character is redirected to the Trash" \
+  "$(bash_payload "rm ${TL_FH}/Claude/.nl-hidden" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
 test_case "NONLIT-P1: a quoted inside path with a space is refused (a declared over-block)" \
-  "$(bash_payload "trash \"${TL_FH}/Claude/nl p1\"" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*not a literal word" "$RMT_HOME_ENV"
-test_case "NONLIT-P2: a Finder delete of an inside path carrying a brace is refused (a declared over-block)" \
-  "$(bash_payload 'osascript -e '"'"'tell application "Finder" to delete POSIX file "'"${TL_FH}"'/Claude/{nl,p2}"'"'"'' "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*not a literal word" "$RMT_HOME_ENV"
-NL_CTL4="trash '${TL_FH}/Claude/nl{c4}'"
+  "$(bash_payload "rm \"${TL_FH}/Claude/nl p1\"" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*not a literal word" "$RMT_HOME_ENV"
+test_case "NONLIT-P2: a Finder delete of an inside path carrying a brace is allowed" \
+  "$(bash_payload 'osascript -e '"'"'tell application "Finder" to delete POSIX file "'"${TL_FH}"'/Claude/{nl,p2}"'"'"'' "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
+NL_CTL4="rm '${TL_FH}/Claude/nl{c4}'"
 test_case "NONLIT-P3: a wholly single-quoted inside target carrying a backslash is refused (a declared over-block)" \
-  "$(bash_payload "trash '${TL_FH}/Claude/nl\\p3'" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*not a literal word" "$RMT_HOME_ENV"
+  "$(bash_payload "rm '${TL_FH}/Claude/nl\\p3'" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*not a literal word" "$RMT_HOME_ENV"
 test_case "NONLIT-P4: a wholly single-quoted inside target carrying a double quote is refused (a declared over-block)" \
-  "$(bash_payload "trash '${TL_FH}/Claude/nl\"p4'" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*not a literal word" "$RMT_HOME_ENV"
+  "$(bash_payload "rm '${TL_FH}/Claude/nl\"p4'" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*not a literal word" "$RMT_HOME_ENV"
 test_case "NONLIT-P5: a wholly double-quoted inside target carrying an apostrophe is refused (a declared over-block)" \
-  "$(bash_payload "trash \"${TL_FH}/Claude/nl'p5\"" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-003.*not a literal word" "$RMT_HOME_ENV"
-test_case "NONLIT-CTL4 (control): a brace inside a wholly-quoted inside target never reaches the rule and is allowed" \
-  "$(bash_payload "$NL_CTL4" "$RMT_FIXTURE_CWD")" 0 "" "$RMT_HOME_ENV"
-test_case "NONLIT-RM1: rm of a brace-word inside target is refused under -001 (moved from -002)" \
+  "$(bash_payload "rm \"${TL_FH}/Claude/nl'p5\"" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*not a literal word" "$RMT_HOME_ENV"
+test_case "NONLIT-CTL4 (control): a brace inside a wholly-quoted inside target never reaches the rule and is redirected to the Trash" \
+  "$(bash_payload "$NL_CTL4" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-002" "$RMT_HOME_ENV"
+test_case "NONLIT-RM1: rm of a brace-word inside target is refused under -001" \
   "$(bash_payload "$NL_RM1" "$RMT_FIXTURE_CWD")" 2 "BLOCK-TRASH-001.*not a literal word" "$RMT_HOME_ENV"
+
+# ----- TM-*: a Trash move goes through, except a protected target, emptying the Trash, or an unread move -----
+#
+# Every arm runs under the fixture home (HOME-FIXTURE-01), so `~` and $HOME name the fixture and no
+# arm reads the caller's home. The reader judges text: nothing here exists, and nothing is moved.
+#   TM-OK    moves that go through. The first group is what the old rule refused: outside paths,
+#            variables, loops, quoted names with spaces, lists the hook cannot see
+#   TM-PROT  targets on the protected list, in each spelling the shell would turn into one
+#   TM-HOLD  a folder that holds a protected item, and a * that would clear a protected folder
+#   TM-EMPTY the ways a command empties the Trash, and look-alikes that do not
+#   TM-DEL   an rm beside a Trash move, or inside one of its substitutions
+#   TM-LONG  a move with more readings than the hook makes is refused, never read in part
+TM_PROT='BLOCK-TRASH-003.*protected list'
+TM_CHAT="$(cd /tmp 2>/dev/null && /bin/pwd -P)/claude-$(/usr/bin/id -u)"
+tm_ok() { test_case "TM-OK $1" "$(bash_payload "$2" "${3:-$RMT_FIXTURE_CWD}")" 0 "" "$RMT_HOME_ENV"; }
+tm_no() { test_case "TM-$1" "$(bash_payload "$2" "${4:-$RMT_FIXTURE_CWD}")" 2 "${3:-$TM_PROT}" "$RMT_HOME_ENV"; }
+tm_items() { # $1 = how many  $2 = prefix -> that many words
+  local k=1 out=""
+  while [ "$k" -le "$1" ]; do out="${out}${2}${k} "; k=$((k + 1)); done
+  /usr/bin/printf '%s' "$out"
+}
+tm_ok "a temporary file" 'trash /private/tmp/tm/x.txt'
+tm_ok "another chat's scratch folder" "/usr/bin/trash ${TM_CHAT}/s/656284769521"
+tm_ok "a file in Downloads" 'trash ~/Downloads/file.pdf'
+tm_ok "a file in Documents" 'trash ~/Documents/old.docx'
+tm_ok "a file in Library" 'trash ~/Library/LaunchAgents/x.plist'
+tm_ok "an app" 'trash "/Applications/Some App.app"'
+tm_ok "a leftover copy of the guards' settings" 'trash ~/.claude.json.tmp.40540.d5e1'
+tm_ok "a saved tool result in a chat's folder" 'trash ~/.claude/projects/a/b/tool-results/c.txt'
+tm_ok "a memory entry" 'trash ~/.claude/memory/entry.md'
+tm_ok "a quoted name with a space" 'trash "/tmp/A B/x.txt"'
+tm_ok "an escaped space" 'trash /tmp/A\ B/x.txt'
+tm_ok "an apostrophe in a quoted name" "trash \"/tmp/it's.txt\""
+tm_ok "a variable" 'D=/tmp/x; trash "$D/y.txt"'
+tm_ok "a variable the hook cannot read" 'trash "$D"'
+tm_ok "an unread name with an ending in Documents" 'trash ~/Documents/"$NAME".pdf'
+tm_ok "an unread piece beside other text" 'trash ~/Documents/report-$(date +%F).pdf'
+tm_ok "a brace list straight after a variable" 'trash $HOME{/Documents/a.pdf,/Downloads/b.zip}'
+tm_ok "a default value" 'trash "${TMPDIR:-/tmp}/x.txt"'
+tm_ok "a folder whose name is a quoted tilde" 'trash "~"'
+tm_ok "home folders inside a brace word" 'trash ~/{Documents/a.pdf,Downloads/b.zip} {~/Desktop/c.png,/tmp/d}'
+tm_ok "a number range" 'trash ~/Documents/scan{1..5}.pdf'
+tm_ok "a dollar-quoted name with escapes" "trash \$'/tmp/a\\tb.txt'"
+tm_ok "every saved tool result of a chat" 'trash ~/.claude/projects/a/b/tool-results/*'
+tm_ok "a loop" 'for f in a b; do trash "$f"; done'
+tm_ok "a loop over a command's output" 'for f in $(ls); do trash "$f"; done'
+tm_ok "names read from a file" 'while IFS= read -r d; do trash "$PWD/$d"; done < l.txt'
+tm_ok "names through xargs" "tr '\\n' '\\0' < list.txt | xargs -0 trash"
+tm_ok "names through find" 'find /tmp/a -name "*.log" -exec trash {} \;'
+tm_ok "find over a protected folder (a declared residual: no command behind find -exec is seen, rm included)" 'find ~/.claude/hooks -name "*.sh" -exec trash {} \;'
+tm_ok "a relative name after a folder change" 'cd "/tmp/A B" && trash x.txt'
+tm_ok "a relative name after an unread folder change" 'cd "$SCRATCH" && trash x.txt'
+tm_ok "eight folder changes" 'cd a && cd b && cd c && cd d && cd e && cd f && cd g && cd h && trash x'
+tm_ok "a hundred loop names used twice in a path" "for f in $(tm_items 100 n); do trash \"/tmp/\$f/\$f.log\"; done"
+tm_ok "a continued line" $'trash \\\n/tmp/a.txt'
+tm_ok "a Finder delete" "osascript -e 'tell application \"Finder\" to delete POSIX file \"/tmp/x\"'"
+tm_ok "help" '/usr/bin/trash --help'
+tm_ok "a quoted tilde, which the shell keeps as a plain name" 'trash "~/.ssh/x"'
+tm_ok "a word that is not a deletion inside a substitution" 'trash "$(ls form.txt)"'
+
+tm_no "PROT a system file" 'trash /etc/hosts'
+tm_no "PROT a system folder's content" 'trash /System/Library/x'
+tm_no "PROT the guards' settings" 'trash ~/.claude/settings.json'
+tm_no "PROT the guards themselves" 'trash ~/.claude/hooks/x.sh'
+tm_no "PROT a sign-in key" 'trash ~/.ssh/id_x'
+tm_no "PROT a chat" 'trash ~/.claude/projects/a/b.jsonl'
+tm_no "PROT a chat's folder" 'trash ~/.claude/projects/a/b'
+tm_no "PROT a helper's records in a chat's folder" 'trash ~/.claude/projects/a/b/subagents/x'
+tm_no "PROT everything in a chat's folder" 'trash ~/.claude/projects/a/b/*'
+tm_no "PROT one project's chats" 'trash ~/.claude/projects/a'
+tm_no "PROT the platform's own settings" 'trash ~/.config/pmo-platform/operator.toml'
+tm_no "PROT another letter case" 'trash ~/.CLAUDE/Settings.json'
+tm_no "PROT a glob" 'trash ~/.claude/settings*'
+tm_no "PROT a brace word" 'trash ~/.claude/{x,settings.json}'
+tm_no "PROT a home folder inside a brace word" 'trash {~/.ssh/x,/tmp/y}'
+tm_no "PROT a brace word in a loop" 'for f in {~/.ssh/x,/tmp/y}; do trash "$f"; done'
+tm_no "PROT a program named by =" 'trash =ls'
+tm_no "PROT a brace word on an unset name, which bash joins to it" 'trash ~/$D{a,b}'
+tm_no "PROT a value cut short" 'D=~/.ssh/x; trash "${D%/*}"'
+tm_no "PROT a brace range" 'trash ~/.claude/hook{s..s}/x.sh'
+tm_no "PROT a glob in the folder's name" 'trash ~/.ss*/id_x'
+tm_no "PROT a negated set" 'trash ~/.ss[^x]/id_x'
+tm_no "PROT a named character class" 'trash ~/.ss[[:alpha:]]/id_x'
+tm_no "PROT a recursive glob" 'trash ~/**/settings.json'
+tm_no "PROT a name with a piece the hook cannot read" 'trash ~/.claude/hook$(printf s)'
+tm_no "PROT a name ending in a variable the hook cannot read" 'trash ~/.claude/settings$X'
+tm_no "PROT a variable" 'D=~/.claude; trash "$D/settings.json"'
+tm_no "PROT a variable with an error message" 'D=~/.claude; trash "${D:?}/settings.json"'
+tm_no "PROT a variable's default" 'trash "${D:-/etc}/hosts"'
+tm_no "PROT the working folder kept in a variable" 'cd ~/.ssh; D=$PWD; trash "$D/id_x"'
+tm_no "PROT a dollar-quoted word" "trash \$'/etc/hosts'"
+tm_no "PROT a dollar-quoted word with escapes" "trash \$'\\x2fetc\\057hosts'"
+tm_no "PROT an empty quote pair inside the dots" "trash ~/x/.''./.ssh/id_x"
+# The account's own home, from the account database: `~name` does not read HOME.
+TM_USER_HOME="$(/usr/bin/python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')"
+test_case "TM-PROT a named user's home" "$(bash_payload "trash ~$(/usr/bin/id -un)/.ssh/id_x" "$RMT_FIXTURE_CWD")" 2 "$TM_PROT" "HOME=${TM_USER_HOME}"
+tm_no "PROT the working folder's tilde form" 'cd /etc && trash ~+/hosts'
+tm_no "PROT a home moved on the line" 'HOME=/; trash ~/etc/hosts'
+tm_no "PROT the last of nine loop names" "for f in $(tm_items 8 n)~/.claude/settings.json; do trash \"\$f\"; done"
+tm_no "PROT a loop only partly readable" 'for f in a $(ls ~/.ssh); do trash "$f"; done'
+tm_no "PROT a piped name" 'echo ~/.claude/settings.json | xargs trash'
+tm_no "PROT a relative name after a folder change" 'cd ~/.claude && trash settings.json'
+tm_no "PROT a relative name after two folder changes" 'cd ~ && cd .claude && trash settings.json'
+tm_no "PROT a relative name after a bare cd" 'cd && trash .ssh/x'
+tm_no "PROT a relative name after pushd" 'pushd /etc && trash hosts'
+tm_no "PROT a relative name in a subshell" '( cd /etc && trash -- hosts )'
+tm_no "PROT a relative name in a function called after a folder change" 'f() { trash hosts; }; cd /etc; f'
+tm_no "PROT a folder change after a redirection" 'cd 2>&1 /etc && trash hosts'
+tm_no "PROT an escaped verb" '\trash /etc/hosts'
+tm_no "PROT a protected target beside a plain one" 'trash /tmp/x /etc/hosts'
+tm_no "PROT a Finder delete" "osascript -e 'tell application \"Finder\" to delete POSIX file \"/etc/hosts\"'"
+
+tm_no "HOLD the home folder" 'trash ~'
+tm_no "HOLD the home folder by variable" 'trash "$HOME"'
+tm_no "HOLD the home folder and an empty variable" 'trash "$HOME/$NOPE"'
+tm_no "HOLD the home folder as the working folder" 'cd ~ && trash "$PWD"'
+tm_no "HOLD everything in the home folder" 'trash ~/*'
+tm_no "HOLD the root" 'trash /'
+tm_no "HOLD an empty variable and a star" 'trash "$NOPE"/*'
+tm_no "HOLD the workspace" 'trash ~/Claude'
+tm_no "HOLD Documents" 'trash ~/Documents'
+tm_no "HOLD Documents and an unread name, which can be empty" 'trash ~/Documents/"$NAME"'
+tm_no "HOLD the settings folder" 'trash ~/.claude'
+tm_no "HOLD the memory folder" 'trash ~/.claude/memory'
+tm_no "HOLD every chat's scratch" "trash ${TM_CHAT}/s"
+tm_no "HOLD everything in every chat's scratch" "trash ${TM_CHAT}/s/*"
+
+TM_EMPTY='BLOCK-TRASH-003.*empt(ies|ying) the Trash'
+tm_no "EMPTY the short option" 'trash -e' "$TM_EMPTY"
+tm_no "EMPTY the short option in a cluster" 'trash -ve' "$TM_EMPTY"
+tm_no "EMPTY the long option" 'trash --empty' "$TM_EMPTY"
+tm_no "EMPTY the option beside a file" 'trash -e /tmp/x' "$TM_EMPTY"
+tm_no "EMPTY the secure option" 'trash -s' "$TM_EMPTY"
+tm_no "EMPTY the secure long option" 'trash --secure-empty' "$TM_EMPTY"
+tm_no "EMPTY the secure option without its question, beside a file" 'trash -sy /tmp/x' "$TM_EMPTY"
+tm_no "EMPTY the same as two options" 'trash -s -y /tmp/x' "$TM_EMPTY"
+tm_no "EMPTY the option in a long cluster" 'trash -vvvey' "$TM_EMPTY"
+tm_no "EMPTY a quoted option" 'trash "-e"' "$TM_EMPTY"
+tm_no "EMPTY an option kept in a variable" 'X=-ey; trash $X' "$TM_EMPTY"
+tm_no "EMPTY options from a brace word" 'trash {-e,-y}' "$TM_EMPTY"
+tm_ok "the option another Trash program reads as stop on error, beside a file" 'trash -s /tmp/x'
+tm_ok "a file named like an option, after --" 'trash -- -e'
+tm_no "EMPTY through the Finder" "osascript -e 'tell application \"Finder\" to empty trash'" "$TM_EMPTY"
+tm_no "EMPTY through the Finder, other wording" "osascript -e 'tell app \"Finder\" to empty the Trash'" "$TM_EMPTY"
+tm_no "EMPTY through the Finder, one word" "osascript -e 'tell application \"Finder\"' -e 'empty' -e 'end tell'" "$TM_EMPTY"
+tm_no "EMPTY through the Finder in JavaScript" "osascript -l JavaScript -e 'Application(\"Finder\").empty()'" "$TM_EMPTY"
+tm_ok "a sentence about emptying the Trash" 'echo "remember to empty the trash"'
+tm_ok "an unrelated Finder command" "osascript -e 'tell application \"Finder\" to activate'"
+tm_ok "a dialog that says a list is empty" "osascript -e 'display dialog \"the list is empty\"'"
+
+tm_no "DEL rm after a Trash move" 'trash /tmp/x; rm /tmp/x' 'BLOCK-TRASH-001'
+tm_no "DEL rm after a Trash move on a continued line" $'trash /tmp/x && \\\nrm /tmp/x' 'BLOCK-TRASH-001'
+tm_no "DEL rm in a substitution" 'trash $(rm /tmp/x)' 'BLOCK-TRASH-001'
+tm_no "DEL rm in a quoted substitution" 'trash /tmp/x "$(rm -rf /tmp/x)"' 'BLOCK-TRASH-001'
+tm_no "DEL rm in backticks" 'trash `rm /tmp/x`' 'BLOCK-TRASH-001'
+
+TM_LONG='trash {a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}'
+tm_no "LONG too many readings of one word" "$TM_LONG" 'BLOCK-TRASH-003.*too many possible targets'
 
 # ----- CLAUDE_HOOK_BYPASS escape hatch -----
 
@@ -1381,7 +1458,12 @@ dep_gate_case() {
 dep_gate_case "missing jq fails CLOSED (enforce, exit 2)" \
   "$(bash_payload 'rm /tmp/foo')" 2 "DEPENDENCY-MISSING"
 
-# ----- MEMORY-STORE ARM: auto-memory entry eviction (MEM-*) -----
+# ----- MEMORY-STORE READER: how an rm of an auto-memory entry is refused (MEM-*) -----
+#
+# A Trash move of an entry needs no admission of its own: it goes through like any other. The reader
+# only words the refusal of an rm, rmdir or unlink: on a direct *.md entry of the store the user
+# settings declare, the refusal names the Trash move to run instead; on anything else it is the
+# ordinary refusal of an outside path.
 #
 # Every MEM case runs the hook with HOME pointed at a throwaway sandbox (the
 # block-autonomy-ceiling.test.sh idiom) and CLAUDE_PROJECT_DIR cleared, unless a case sets
@@ -1488,10 +1570,23 @@ mem_normalizer_case() {
   mem_report "$1" "$3" "${4:-}"
 }
 
-# mem_admit_rows <log> — how many memory-store admission rows a log holds (0 if absent)
-mem_admit_rows() {
+# mem_plain_case <name> <sandbox> <operand> [cwd] [hook-cwd] — an rm of the operand gets the ordinary
+#   refusal: BLOCK-TRASH-001, and no word of an auto-memory entry
+mem_plain_case() {
+  if tas_correctness_off; then return 0; fi  # a correctness helper: the timing tail skips it
+  mem_run "$HOOK" "${MEM_ROOT}/$2" "" "$(bash_payload "rm $3" "${4:-${MEM_ROOT}/$2/Claude/.claude/worktrees/planning}")" "${5:-}"
+  if [ "$MEM_EXIT" = 2 ] && /usr/bin/grep -qF 'BLOCK-TRASH-001' "$MEM_ERR_FILE" && ! /usr/bin/grep -qF 'auto-memory entry' "$MEM_ERR_FILE"; then
+    /usr/bin/printf 'PASS: %s\n' "$1"; PASS=$((PASS + 1))
+  else
+    /usr/bin/printf 'FAIL: %s (exit=%s, expected 2 and the ordinary refusal)\n  stderr: %s\n' "$1" "$MEM_EXIT" "$(/bin/cat "$MEM_ERR_FILE")"
+    FAIL=$((FAIL + 1))
+  fi
+}
+
+# trash_allow_rows <log> — how many Trash-move rows a log holds (0 if absent)
+trash_allow_rows() {
   local n
-  n="$(/usr/bin/grep -c -F '"action":"memory-evict-admit"' "$1" 2>/dev/null)" || n=0
+  n="$(/usr/bin/grep -c -F '"action":"trash-allow"' "$1" 2>/dev/null)" || n=0
   /usr/bin/printf '%s' "${n:-0}"
 }
 
@@ -1514,32 +1609,27 @@ else
   /usr/bin/printf '%s\n' '{"autoMemoryDirectory": "~/mem-store"}' > "${MEM_ROOT}/scoped/proj-local/.claude/settings.local.json"
   MB="${MEM_ROOT}/base"
 
-  # -- Admitted: a Trash-verb move of one direct *.md entry of the declared store (AC-1). The
-  #    arm admits an absolute operand only, bare or wholly quoted --
-  mem_case "MEM-01 trash of a direct store entry is admitted" base \
+  # -- A Trash move of an entry goes through, in every form that names it --
+  mem_case "MEM-01 trash of a direct store entry is allowed" base \
     "trash ${MB}/mem-store/entry-alpha.md" 0
-  mem_case "MEM-03 a Finder delete of a store entry is admitted" base \
+  mem_case "MEM-03 a Finder delete of a store entry is allowed" base \
     "osascript -e 'tell application \"Finder\" to delete POSIX file \"${MB}/mem-store/entry-alpha.md\"'" 0
-  mem_case "MEM-04 an absolute-path trash of a store entry is admitted" base \
+  mem_case "MEM-04 an absolute-path trash of a store entry is allowed" base \
     "/opt/homebrew/bin/trash ${MB}/mem-store/entry-alpha.md" 0
-  mem_case "MEM-05 a store declared through a symlink admits its entry (both sides canonicalized)" link \
-    "trash ${MEM_ROOT}/link/mem-store/entry-alpha.md" 0
-  mem_case "MEM-28 a single-quoted absolute store entry is admitted (the form the refusals suggest)" base \
+  mem_case "MEM-28 trash of a single-quoted absolute store entry is allowed (the form the refusals suggest)" base \
     "trash '${MB}/mem-store/entry-alpha.md'" 0
 
-  # -- Refused: a ~/ operand is not admitted, on the trash branch or the Finder branch. It
-  #    meets the refusal every operand the arm does not admit meets, outside the workspace --
-  mem_case "MEM-02 a ~/-prefixed store entry is refused (the arm admits an absolute operand only)" base \
-    'trash ~/mem-store/entry-alpha.md' 2 'BLOCK-TRASH-003] BLOCKED: deletion outside Claude/ is forbidden'
-  mem_case "MEM-29 a Finder delete given a ~/ path to a store entry is refused" base \
-    "osascript -e 'tell application \"Finder\" to delete POSIX file \"~/mem-store/entry-alpha.md\"'" 2 \
-    'BLOCK-TRASH-003] BLOCKED: deletion outside Claude/ is forbidden'
+  mem_case "MEM-02 trash of a ~/-prefixed store entry is allowed" base \
+    'trash ~/mem-store/entry-alpha.md' 0
 
   # -- Refused: a permanent-deletion verb on an entry names the Trash move instead --
   mem_case "MEM-06 rm of a store entry is refused with the Trash move named" base \
     "rm ${MB}/mem-store/entry-alpha.md" 2 'BLOCK-TRASH-001] BLOCKED: permanent deletion of an auto-memory entry'
   mem_case "MEM-07 unlink of a store entry is refused with the Trash move named" base \
     "unlink ${MB}/mem-store/entry-alpha.md" 2 'BLOCK-TRASH-001] BLOCKED: permanent deletion of an auto-memory entry'
+
+  mem_case "MEM-05 rm of an entry of a store declared through a symlink names the Trash move (both sides canonicalized)" link \
+    "rm ${MEM_ROOT}/link/mem-store/entry-alpha.md" 2 'BLOCK-TRASH-001] BLOCKED: permanent deletion of an auto-memory entry'
 
   # MEM-30: that refusal names exactly the eviction command the knowledge-architecture
   # discipline's encode-and-evict procedure documents, for the entry. It runs a sandbox copy
@@ -1617,164 +1707,115 @@ else
     /usr/bin/printf 'FAIL: %s\n%s' "$m31_name" "$m31_fail"; FAIL=$((FAIL + 1))
   fi
 
-  # -- Refused: every target that is not a direct *.md entry of the declared store (AC-2) --
-  mem_case "MEM-08 an entry in a store subdirectory is refused" base \
-    "trash ${MB}/mem-store/sub/entry-beta.md" 2 "BLOCK-TRASH-003"
-  mem_case "MEM-09 a non-.md store file is refused" base \
-    "trash ${MB}/mem-store/notes.txt" 2 "BLOCK-TRASH-003"
+  # -- An rm of anything that is not a direct *.md entry of the declared store gets the ordinary refusal --
+  mem_plain_case "MEM-08 rm of an entry in a store subdirectory gets the ordinary refusal" base "${MB}/mem-store/sub/entry-beta.md"
+  mem_plain_case "MEM-09 rm of a non-.md store file gets the ordinary refusal" base "${MB}/mem-store/notes.txt"
 
-  # MEM-10: the index is never admitted — written as the hook reads it, or in a form the
-  # shell would expand or unescape into it. The arm passes only when every form is refused.
-  # Each expansion form also exists in the store as a literal file name, so the form names
-  # an existing regular file as the hook reads it and only the operand's character rule
-  # can refuse it — not a missing file.
+  # MEM-10: the index is never read as an entry — written as the hook reads it, or in a form the
+  # shell would expand or unescape into it. Each expansion form also exists in the store as a
+  # literal file name, so the form names an existing regular file as the hook reads it and only
+  # the operand's character rule can decide it — not a missing file.
   /usr/bin/touch "${MB}/mem-store/*.md" "${MB}/mem-store/{MEMORY,entry-alpha}.md" \
     "${MB}/mem-store/MEMORY\\.md" "${MB}/mem-store/'MEMORY'.md"
-  m10_fail=""
-  for m10_cmd in "trash ${MB}/mem-store/MEMORY.md" "trash ${MB}/mem-store/*.md" \
-                 "trash ${MB}/mem-store/{MEMORY,entry-alpha}.md" "trash ${MB}/mem-store/MEMORY\.md" \
-                 "trash ${MB}/mem-store/'MEMORY'.md"; do
-    mem_run "$HOOK" "$MB" "" "$(bash_payload "$m10_cmd" "${MB}/Claude/.claude/worktrees/planning")"
-    if [ "$MEM_EXIT" != 2 ] || ! /usr/bin/grep -qF "BLOCK-TRASH-003" "$MEM_ERR_FILE"; then
-      m10_fail="${m10_fail}  ${m10_cmd} -> exit=${MEM_EXIT}: $(/bin/cat "$MEM_ERR_FILE")"$'\n'
-    fi
+  for m10_op in "${MB}/mem-store/MEMORY.md" "${MB}/mem-store/*.md" "${MB}/mem-store/{MEMORY,entry-alpha}.md" \
+                "${MB}/mem-store/MEMORY\.md" "${MB}/mem-store/'MEMORY'.md"; do
+    mem_plain_case "MEM-10 rm of the store index gets the ordinary refusal [${m10_op##*/}]" base "$m10_op"
   done
-  if [ -z "$m10_fail" ]; then
-    /usr/bin/printf 'PASS: %s\n' "MEM-10 the store index is refused, as written and through shell expansion"; PASS=$((PASS + 1))
-  else
-    /usr/bin/printf 'FAIL: %s\n%s' "MEM-10 the store index is refused, as written and through shell expansion" "$m10_fail"
-    FAIL=$((FAIL + 1))
-  fi
 
-  mem_case "MEM-11 the index in another case spelling is refused" base \
-    "trash ${MB}/mem-store/memory.md" 2 "BLOCK-TRASH-003"
-  mem_case "MEM-12 a directory named like an entry is refused" base \
-    "trash ${MB}/mem-store/dir-entry.md" 2 "BLOCK-TRASH-003"
-  mem_case "MEM-13 the store itself is refused" base \
-    "trash ${MB}/mem-store" 2 "BLOCK-TRASH-003"
-  mem_case "MEM-14 a dot-leading entry is refused" base \
-    "trash ${MB}/mem-store/.hidden.md" 2 "BLOCK-TRASH-003"
-  mem_case "MEM-15 a literal .. that resolves back inside the store is refused" base \
-    "trash ${MB}/mem-store/sub/../entry-alpha.md" 2 "BLOCK-TRASH-003"
-  mem_case "MEM-16 a .. that leaves the store is refused" base \
-    "trash ${MB}/mem-store/../elsewhere/note.md" 2 "BLOCK-TRASH-003"
+  mem_plain_case "MEM-11 rm of the index in another case spelling gets the ordinary refusal" base "${MB}/mem-store/memory.md"
+  mem_plain_case "MEM-12 rm of a directory named like an entry gets the ordinary refusal" base "${MB}/mem-store/dir-entry.md"
+  mem_plain_case "MEM-13 rm of the store itself gets the ordinary refusal" base "${MB}/mem-store"
+  mem_plain_case "MEM-14 rm of a dot-leading entry gets the ordinary refusal" base "${MB}/mem-store/.hidden.md"
+  mem_plain_case "MEM-15 rm of a literal .. that resolves back inside the store gets the ordinary refusal" base "${MB}/mem-store/sub/../entry-alpha.md"
+  mem_plain_case "MEM-16 rm of a .. that leaves the store gets the ordinary refusal" base "${MB}/mem-store/../elsewhere/note.md"
   # MEM-17 and MEM-24 run the hook PROCESS from the directory their rule's relative lookup
   # would resolve against — the store, and the sandbox home — so each passes only while its
-  # own rule refuses, not because a relative name happens to find nothing.
-  mem_case "MEM-17 a relative entry operand is refused" base \
-    "trash entry-alpha.md" 2 "BLOCK-TRASH-003" "${MB}/mem-store" "${MB}/mem-store"
+  # own rule decides, not because a relative name happens to find nothing.
+  mem_plain_case "MEM-17 rm of a relative entry operand gets the ordinary refusal" base "entry-alpha.md" "${MB}/mem-store" "${MB}/mem-store"
+  # MEM-18: a symlink is never read as an entry, in either direction — one inside the store that
+  # resolves out of it, and one outside the store that resolves into it.
+  mem_plain_case "MEM-18a rm of a symlink that leaves the store gets the ordinary refusal" base "${MB}/mem-store/link-out.md"
+  mem_plain_case "MEM-18b rm of a symlink that reaches into the store gets the ordinary refusal" base "${MB}/elsewhere/alias-in.md"
+  mem_case "MEM-19 trash of an entry beside a protected target is refused as a whole" base \
+    "trash ${MB}/mem-store/entry-alpha.md /etc/foo" 2 "BLOCK-TRASH-003.*protected list"
+  mem_plain_case "MEM-20 rm of a target outside both roots gets the ordinary refusal" base "${MB}/elsewhere/note.md"
+  mem_plain_case "MEM-21 with no user settings, rm of a store file gets the ordinary refusal" nocfg "${MEM_ROOT}/nocfg/mem-store/entry-alpha.md"
+  mem_plain_case "MEM-22 with malformed user settings, rm of a store file gets the ordinary refusal and no hook error" badjson "${MEM_ROOT}/badjson/mem-store/entry-alpha.md"
+  mem_case "MEM-23 malformed user settings leave the Trash move alone" badjson \
+    "trash ${MEM_ROOT}/badjson/mem-store/entry-alpha.md" 0
+  mem_plain_case "MEM-24 with a relative store value, rm of a store file gets the ordinary refusal" relval "${MEM_ROOT}/relval/mem-store/entry-alpha.md" "" "${MEM_ROOT}/relval"
+  mem_plain_case "MEM-25 with a store equal to HOME, rm of a file there gets the ordinary refusal" homeval "${MEM_ROOT}/homeval/top.md"
+  mem_plain_case "MEM-26 with a store without its index, rm of a store file gets the ordinary refusal" noidx "${MEM_ROOT}/noidx/mem-store/entry-alpha.md"
+  mem_normalizer_case "MEM-27a with an unusable python3 no Trash move is read, so it is refused (fail closed)" /nonexistent/python3 2 "BLOCK-TRASH-003.*could not read this Trash move"
+  mem_normalizer_case "MEM-27b the same copy with a usable python3 allows it (control)" /usr/bin/python3 0
 
-  # MEM-18: a symlink is never admitted as an entry, in either direction — one inside the
-  # store that resolves out of it, and one outside the store that resolves into it (Trash
-  # moves the link the operand names, not its referent). Both must be refused.
-  m18_fail=""
-  for m18_cmd in "trash ${MB}/mem-store/link-out.md" "trash ${MB}/elsewhere/alias-in.md"; do
-    mem_run "$HOOK" "$MB" "" "$(bash_payload "$m18_cmd" "${MB}/Claude/.claude/worktrees/planning")"
-    if [ "$MEM_EXIT" != 2 ] || ! /usr/bin/grep -qF "BLOCK-TRASH-003" "$MEM_ERR_FILE"; then
-      m18_fail="${m18_fail}  ${m18_cmd} -> exit=${MEM_EXIT}: $(/bin/cat "$MEM_ERR_FILE")"$'\n'
-    fi
-  done
-  if [ -z "$m18_fail" ]; then
-    /usr/bin/printf 'PASS: %s\n' "MEM-18 a symlink is refused, escaping the store or reaching into it"; PASS=$((PASS + 1))
-  else
-    /usr/bin/printf 'FAIL: %s\n%s' "MEM-18 a symlink is refused, escaping the store or reaching into it" "$m18_fail"
-    FAIL=$((FAIL + 1))
-  fi
-
-  mem_case "MEM-19 an entry beside an outside target is refused as a whole" base \
-    "trash ${MB}/mem-store/entry-alpha.md /tmp/foo" 2 "BLOCK-TRASH-003"
-  mem_case "MEM-20 a target outside both roots is refused" base \
-    "trash ${MB}/elsewhere/note.md" 2 "BLOCK-TRASH-003"
-  mem_case "MEM-21 no user settings admits nothing" nocfg \
-    "trash ${MEM_ROOT}/nocfg/mem-store/entry-alpha.md" 2 "BLOCK-TRASH-003"
-  mem_case "MEM-22 malformed user settings admit nothing and are not a hook error" badjson \
-    "trash ${MEM_ROOT}/badjson/mem-store/entry-alpha.md" 2 "BLOCK-TRASH-003"
-  mem_case "MEM-23 malformed user settings leave the inside-workspace Trash allow intact" badjson \
-    "trash ${MEM_ROOT}/badjson/Claude/foo.txt" 0
-  mem_case "MEM-24 a relative store value admits nothing" relval \
-    "trash ${MEM_ROOT}/relval/mem-store/entry-alpha.md" 2 "BLOCK-TRASH-003" "" "${MEM_ROOT}/relval"
-  mem_case "MEM-25 a store equal to HOME admits nothing" homeval \
-    "trash ${MEM_ROOT}/homeval/top.md" 2 "BLOCK-TRASH-003"
-  mem_case "MEM-26 a store without its index admits nothing" noidx \
-    "trash ${MEM_ROOT}/noidx/mem-store/entry-alpha.md" 2 "BLOCK-TRASH-003"
-  mem_normalizer_case "MEM-27a an unusable python3 admits nothing (fail closed)" /nonexistent/python3 2 "BLOCK-TRASH-003"
-  mem_normalizer_case "MEM-27b the normalizer sandbox admits with a usable python3 (control)" /usr/bin/python3 0
-
-  # MEM-CD2: one admission-log row per admission, and none for a refusal. (a) An admission
-  # adds exactly one compact row to the hook's block log, carrying the command's digest and
-  # the working directory and no rule. (b) A command refused as a whole adds none. (c) A
-  # sandbox copy admits while its log is writable (c1) and refuses once a row cannot be
-  # written (c2). Rows are counted as a delta: a reused layout keeps its log across runs.
+  # MEM-CD2: one log row for each Trash move outside the workspace, so what went to the Trash can be
+  # found later. (a) Such a move adds exactly one compact row to the hook's block log, carrying the
+  # command's digest, the working directory and a note, and no rule. (b) A refused command adds none.
+  # (c) A move inside the workspace adds none. (d) The row is a record, not a condition: a sandbox
+  # copy allows the move while its log is writable (d1) and when a row cannot be written (d2). Rows
+  # are counted as a delta: a reused layout keeps its log across runs.
+  cd2_name="MEM-CD2 one log row for a Trash move outside the workspace, none for a refused or an inside one, and an unwritable log blocks nothing"
   cd2_fail=""
   cd2_log="${HOOK_DIR}/block-log.jsonl"
   cd2_cwd="${MB}/Claude/.claude/worktrees/planning"
   cd2_cmd="trash ${MB}/mem-store/entry-alpha.md"
-  cd2_before="$(mem_admit_rows "$cd2_log")"
-  mem_run "$HOOK" "$MB" "" "$(bash_payload "$cd2_cmd" "$cd2_cwd")"
-  cd2_after="$(mem_admit_rows "$cd2_log")"
-  if [ "$MEM_EXIT" != 0 ] || [ "$((cd2_after - cd2_before))" != 1 ]; then
-    cd2_fail="${cd2_fail}  (a) admission: exit=${MEM_EXIT} (expected 0), rows ${cd2_before} -> ${cd2_after} (expected +1): $(/bin/cat "$MEM_ERR_FILE")"$'\n'
-  else
-    cd2_row="$(/usr/bin/grep -F '"action":"memory-evict-admit"' "$cd2_log")"
-    cd2_row="${cd2_row##*$'\n'}"
-    cd2_want="$(/usr/bin/printf '%s' "$cd2_cmd" | /usr/bin/shasum -a 256)"
-    cd2_want="${cd2_want%% *}"
-    cd2_got="$(/usr/bin/jq -r '[.hook, .tool, .input_digest, .cwd, (has("rule") | tostring)] | join("|")' <<< "$cd2_row" 2>/dev/null)" || cd2_got=""
-    if [ "$cd2_got" != "block-rm-prefer-trash|Bash|${cd2_want:0:16}|${cd2_cwd}|false" ]; then
-      cd2_fail="${cd2_fail}  (a) row fields: got '${cd2_got}', want 'block-rm-prefer-trash|Bash|${cd2_want:0:16}|${cd2_cwd}|false'"$'\n'
+  cd2_delta() { # $1 = tag  $2 = command  $3 = expected exit  $4 = expected new rows
+    local before after
+    before="$(trash_allow_rows "$cd2_log")"
+    mem_run "$HOOK" "$MB" "" "$(bash_payload "$2" "$cd2_cwd")"
+    after="$(trash_allow_rows "$cd2_log")"
+    if [ "$MEM_EXIT" != "$3" ] || [ "$((after - before))" != "$4" ]; then
+      cd2_fail="${cd2_fail}  ($1) exit=${MEM_EXIT} (expected $3), rows ${before} -> ${after} (expected +$4): $(/bin/cat "$MEM_ERR_FILE")"$'\n'
     fi
-  fi
-  cd2_before="$(mem_admit_rows "$cd2_log")"
-  mem_run "$HOOK" "$MB" "" "$(bash_payload "${cd2_cmd} /tmp/foo" "$cd2_cwd")"
-  cd2_after="$(mem_admit_rows "$cd2_log")"
-  if [ "$MEM_EXIT" != 2 ] || [ "$cd2_after" != "$cd2_before" ]; then
-    cd2_fail="${cd2_fail}  (b) refused command: exit=${MEM_EXIT} (expected 2), rows ${cd2_before} -> ${cd2_after} (expected +0)"$'\n'
-  fi
+  }
+  cd2_delta a "$cd2_cmd" 0 1
+  cd2_row="$(/usr/bin/grep -F '"action":"trash-allow"' "$cd2_log" 2>/dev/null)" || cd2_row=""
+  cd2_row="${cd2_row##*$'\n'}"
+  cd2_want="$(/usr/bin/printf '%s' "$cd2_cmd" | /usr/bin/shasum -a 256)"
+  cd2_want="block-rm-prefer-trash|Bash|${cd2_want:0:16}|${cd2_cwd}|outside 1|false"
+  cd2_got="$(/usr/bin/jq -r '[.hook, .tool, .input_digest, .cwd, .note, (has("rule") | tostring)] | join("|")' <<< "$cd2_row" 2>/dev/null)" || cd2_got=""
+  [ "$cd2_got" = "$cd2_want" ] || cd2_fail="${cd2_fail}  (a) row fields: got '${cd2_got}', want '${cd2_want}'"$'\n'
+  cd2_delta b "${cd2_cmd} /etc/foo" 2 0
+  cd2_delta c "trash ${MB}/Claude/foo.txt" 0 0
   cd2_sbx="$(mem_hook_copy)" || cd2_sbx=""
   if [ -z "$cd2_sbx" ]; then
-    cd2_fail="${cd2_fail}  (c) no sandbox copy of the hook"$'\n'
+    cd2_fail="${cd2_fail}  (d) no sandbox copy of the hook"$'\n'
   else
     mem_run "${cd2_sbx}/block-rm-prefer-trash.sh" "$MB" "" "$(bash_payload "$cd2_cmd" "$cd2_cwd")"
-    if [ "$MEM_EXIT" != 0 ] || [ "$(mem_admit_rows "${cd2_sbx}/block-log.jsonl")" != 1 ]; then
-      cd2_fail="${cd2_fail}  (c1) writable log: exit=${MEM_EXIT} (expected 0), rows $(mem_admit_rows "${cd2_sbx}/block-log.jsonl") (expected 1)"$'\n'
+    if [ "$MEM_EXIT" != 0 ] || [ "$(trash_allow_rows "${cd2_sbx}/block-log.jsonl")" != 1 ]; then
+      cd2_fail="${cd2_fail}  (d1) writable log: exit=${MEM_EXIT} (expected 0), rows $(trash_allow_rows "${cd2_sbx}/block-log.jsonl") (expected 1)"$'\n'
     fi
     /bin/rm -f "${cd2_sbx}/block-log.jsonl"
     /bin/mkdir "${cd2_sbx}/block-log.jsonl"
     mem_run "${cd2_sbx}/block-rm-prefer-trash.sh" "$MB" "" "$(bash_payload "$cd2_cmd" "$cd2_cwd")"
-    if [ "$MEM_EXIT" != 2 ] || ! /usr/bin/grep -qE 'BLOCK-TRASH-003] BLOCKED: the Trash move of an auto-memory entry could not be recorded' "$MEM_ERR_FILE"; then
-      cd2_fail="${cd2_fail}  (c2) unwritable log: exit=${MEM_EXIT} (expected 2, the could-not-be-recorded refusal): $(/bin/cat "$MEM_ERR_FILE")"$'\n'
-    fi
+    [ "$MEM_EXIT" = 0 ] || cd2_fail="${cd2_fail}  (d2) unwritable log: exit=${MEM_EXIT} (expected 0): $(/bin/cat "$MEM_ERR_FILE")"$'\n'
     mem_drop_copy "$cd2_sbx"
   fi
   if [ -z "$cd2_fail" ]; then
-    /usr/bin/printf 'PASS: %s\n' "MEM-CD2 one admission-log row per admission, none for a refusal, and no admission without its row"; PASS=$((PASS + 1))
+    /usr/bin/printf 'PASS: %s\n' "$cd2_name"; PASS=$((PASS + 1))
   else
-    /usr/bin/printf 'FAIL: %s\n%s' "MEM-CD2 one admission-log row per admission, none for a refusal, and no admission without its row" "$cd2_fail"
-    FAIL=$((FAIL + 1))
+    /usr/bin/printf 'FAIL: %s\n%s' "$cd2_name" "$cd2_fail"; FAIL=$((FAIL + 1))
   fi
 
-  # MEM-FM3: a store declared outside user scope gets the memory-specific refusal, not the
-  # generic cancel text — read from project scope through CLAUDE_PROJECT_DIR (i), and from
-  # local scope through the working directory when CLAUDE_PROJECT_DIR is unset (ii). Neither
-  # is ever admitted: project and local settings word the refusal, they never aim the arm.
+  # MEM-FM3: project and local settings never aim the reader. An rm of an entry of a store that only
+  # they declare gets the ordinary refusal — read from project scope through CLAUDE_PROJECT_DIR (i),
+  # and from local scope through the working directory when CLAUDE_PROJECT_DIR is unset (ii).
   fm3_fail=""
-  fm3_cmd="trash ${MEM_ROOT}/scoped/mem-store/entry-alpha.md"
+  fm3_cmd="rm ${MEM_ROOT}/scoped/mem-store/entry-alpha.md"
   for fm3_case in "i|${MEM_ROOT}/scoped/proj-shared|${MEM_ROOT}/scoped/proj-shared" \
                   "ii||${MEM_ROOT}/scoped/proj-local"; do
     fm3_tag="${fm3_case%%|*}"; fm3_rest="${fm3_case#*|}"
     fm3_proj="${fm3_rest%%|*}"; fm3_cwd="${fm3_rest#*|}"
     mem_run "$HOOK" "${MEM_ROOT}/scoped" "$fm3_proj" "$(bash_payload "$fm3_cmd" "$fm3_cwd")"
-    if [ "$MEM_EXIT" != 2 ] \
-       || ! /usr/bin/grep -qE 'BLOCK-TRASH-003] BLOCKED: auto-memory entry in a store declared outside user scope' "$MEM_ERR_FILE" \
-       || /usr/bin/grep -qF "cancel operation" "$MEM_ERR_FILE"; then
-      fm3_fail="${fm3_fail}  (${fm3_tag}) exit=${MEM_EXIT} (expected 2, the memory-specific refusal): $(/bin/cat "$MEM_ERR_FILE")"$'\n'
+    if [ "$MEM_EXIT" != 2 ] || ! /usr/bin/grep -qF 'BLOCK-TRASH-001' "$MEM_ERR_FILE" || /usr/bin/grep -qF 'auto-memory entry' "$MEM_ERR_FILE"; then
+      fm3_fail="${fm3_fail}  (${fm3_tag}) exit=${MEM_EXIT} (expected 2, the ordinary refusal): $(/bin/cat "$MEM_ERR_FILE")"$'\n'
     fi
   done
   if [ -z "$fm3_fail" ]; then
-    /usr/bin/printf 'PASS: %s\n' "MEM-FM3 a store declared outside user scope gets the memory-specific refusal"; PASS=$((PASS + 1))
+    /usr/bin/printf 'PASS: %s\n' "MEM-FM3 a store declared outside user scope never aims the reader"; PASS=$((PASS + 1))
   else
-    /usr/bin/printf 'FAIL: %s\n%s' "MEM-FM3 a store declared outside user scope gets the memory-specific refusal" "$fm3_fail"
-    FAIL=$((FAIL + 1))
+    /usr/bin/printf 'FAIL: %s\n%s' "MEM-FM3 a store declared outside user scope never aims the reader" "$fm3_fail"; FAIL=$((FAIL + 1))
   fi
 
   # CWD-27/28: the CWD-* family on a real filesystem, which the fixture home cannot give.
@@ -1786,20 +1827,21 @@ else
   # cwd is a link to a directory two levels deeper; `cd ../..` lands the shell at the
   # sandbox home (outside the workspace) while the physical reading lands inside it. The arm
   # passes only if the logical reading is judged too. The control arm climbs one level,
-  # where both readings stay inside, and must allow.
+  # where both readings stay inside, and must read as inside.
   /bin/mkdir -p "${MB}/Claude/deep/a/b"
   /bin/ln -s "${MB}/Claude/deep/a/b" "${MB}/Claude/lnk"
   mem_case "CWD-27 a logical cd .. through a symlinked cwd that leaves the workspace blocks" base \
-    "cd ../.. && trash victim" 2 "BLOCK-TRASH-003.*Path: ${MB}/victim" "${MB}/Claude/lnk"
-  mem_case "CWD-27b (control) a logical cd .. through a symlinked cwd that stays inside allows" base \
-    "cd .. && trash victim" 0 "" "${MB}/Claude/lnk"
+    "cd ../.. && rm victim" 2 "BLOCK-TRASH-001.*Path: ${MB}/victim" "${MB}/Claude/lnk"
+  mem_case "CWD-27b (control) a logical cd .. through a symlinked cwd that stays inside is redirected to the Trash" base \
+    "cd .. && rm victim" 2 "BLOCK-TRASH-002" "${MB}/Claude/lnk"
 
   # CWD-28: a directory change the hook cannot normalize is not followed on a raw join. A
   # sandbox copy whose pinned python3 is unusable must refuse a relative target after any
-  # directory change (fail closed); the same copy with a usable python3 allows it (control).
+  # directory change as outside (fail closed); the same copy with a usable python3 reads it as
+  # inside (control).
   # FAILs if the copy does not carry exactly the pinned path (anti-vacuous).
   cwd28_fail=""
-  for cwd28_case in "/nonexistent/python3|2" "/usr/bin/python3|0"; do
+  for cwd28_case in "/nonexistent/python3|BLOCK-TRASH-001.*working directory" "/usr/bin/python3|BLOCK-TRASH-002"; do
     cwd28_py="${cwd28_case%%|*}"; cwd28_want="${cwd28_case#*|}"
     cwd28_sbx="$(mem_hook_copy)" || cwd28_sbx=""
     if [ -z "$cwd28_sbx" ]; then
@@ -1811,19 +1853,17 @@ else
       cwd28_fail="${cwd28_fail}  ${cwd28_py}: the sandbox copy does not pin python3 to that path"$'\n'
     else
       mem_run "${cwd28_sbx}/block-rm-prefer-trash.sh" "$MB" "" \
-        "$(bash_payload "cd ${MB}/Claude/deep && trash victim" "${MB}/Claude/.claude/worktrees/planning")"
-      if [ "$MEM_EXIT" != "$cwd28_want" ]; then
-        cwd28_fail="${cwd28_fail}  ${cwd28_py}: exit=${MEM_EXIT} (expected ${cwd28_want}): $(/bin/cat "$MEM_ERR_FILE")"$'\n'
-      elif [ "$cwd28_want" = 2 ] && ! /usr/bin/grep -qE 'BLOCK-TRASH-003.*working directory' "$MEM_ERR_FILE"; then
-        cwd28_fail="${cwd28_fail}  ${cwd28_py}: refused, but not for the undeterminable working directory: $(/bin/cat "$MEM_ERR_FILE")"$'\n'
+        "$(bash_payload "cd ${MB}/Claude/deep && rm victim" "${MB}/Claude/.claude/worktrees/planning")"
+      if [ "$MEM_EXIT" != 2 ] || ! /usr/bin/grep -qE "$cwd28_want" "$MEM_ERR_FILE"; then
+        cwd28_fail="${cwd28_fail}  ${cwd28_py}: exit=${MEM_EXIT} (expected 2, ${cwd28_want}): $(/bin/cat "$MEM_ERR_FILE")"$'\n'
       fi
     fi
     mem_drop_copy "$cwd28_sbx"
   done
   if [ -z "$cwd28_fail" ]; then
-    /usr/bin/printf 'PASS: %s\n' "CWD-28 an unusable normalizer refuses a relative target after a directory change, a usable one allows it"; PASS=$((PASS + 1))
+    /usr/bin/printf 'PASS: %s\n' "CWD-28 an unusable normalizer never reads a relative target after a directory change as inside, a usable one does"; PASS=$((PASS + 1))
   else
-    /usr/bin/printf 'FAIL: %s\n%s' "CWD-28 an unusable normalizer refuses a relative target after a directory change, a usable one allows it" "$cwd28_fail"
+    /usr/bin/printf 'FAIL: %s\n%s' "CWD-28 an unusable normalizer never reads a relative target after a directory change as inside, a usable one does" "$cwd28_fail"
     FAIL=$((FAIL + 1))
   fi
 
@@ -1844,7 +1884,7 @@ fi
 # unusable value per failure branch (absent, fails, prints nothing) and the real one as control.
 # NORM-08 to -11 set the root explicitly: `/` and a relative root keep today's refusal (a relative
 # root is never anchored to the hook process's own directory; NORM-11-MUT shows that guard live).
-# NORM-12 and -13 give the normalizer a target whose normalized form spans two lines.
+# NORM-12 gives the normalizer a target whose normalized form spans two lines.
 norm_raw="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/rmt-norm.XXXXXX" 2>/dev/null)" || norm_raw=""
 NB=""
 if [ -n "$norm_raw" ] && [ -d "$norm_raw" ]; then NB="$(cd "$norm_raw" && /bin/pwd -P)" || NB=""; fi
@@ -1888,78 +1928,72 @@ else
   else
     /usr/bin/printf 'FAIL: %s (physical form: %s)\n' "NORM-00 the root the hook derives is spelled through a symlink (its physical form differs)" "$norm_phys"; FAIL=$((FAIL + 1))
   fi
-  norm_case "NORM-01: an inside Trash target spelled through the symlinked root is allowed" \
-    "$HOOK" "trash ${NB}/link/Claude/n01" "$NL_CWD" 0
-  norm_case "NORM-02: an inside Trash target spelled physically under the symlinked root is allowed" \
-    "$HOOK" "trash ${NB}/real/Claude/n02" "$NL_CWD" 0
+  norm_case "NORM-01: an inside rm target spelled through the symlinked root is read as inside" \
+    "$HOOK" "rm ${NB}/link/Claude/n01" "$NL_CWD" 2 "BLOCK-TRASH-002"
+  norm_case "NORM-02: an inside rm target spelled physically under the symlinked root is read as inside" \
+    "$HOOK" "rm ${NB}/real/Claude/n02" "$NL_CWD" 2 "BLOCK-TRASH-002"
   norm_case "NORM-03: a dot-dot escape from the root spelled through the link is refused" \
-    "$HOOK" "trash ${NB}/link/Claude/../n03" "$NL_CWD" 2 "BLOCK-TRASH-003.*deletion outside"
+    "$HOOK" "rm ${NB}/link/Claude/../n03" "$NL_CWD" 2 "BLOCK-TRASH-001.*deletion outside"
   norm_case "NORM-04: rm of an inside target spelled through the link is redirected to the Trash (-002)" \
     "$HOOK" "rm ${NB}/link/Claude/n04" "$NL_CWD" 2 "BLOCK-TRASH-002"
   for norm_py in /nonexistent/python3 /usr/bin/false /usr/bin/true /usr/bin/python3; do
     norm_sbx="$(norm_seam_copy "$norm_py")" || norm_sbx=""
     if [ -z "$norm_sbx" ]; then
-      /usr/bin/printf 'FAIL: NORM-05 and NORM-06 [%s] (no seam copy pinned to that path)\n' "$norm_py"; FAIL=$((FAIL + 2)); continue
+      /usr/bin/printf 'FAIL: NORM-05, NORM-05T and NORM-06 [%s] (no seam copy pinned to that path)\n' "$norm_py"; FAIL=$((FAIL + 3)); continue
     fi
     if [ "$norm_py" = /usr/bin/python3 ]; then
-      n5_exit=0; n5_pat=""; n6_pat="BLOCK-TRASH-003.*deletion outside"
+      n5_pat="BLOCK-TRASH-002"; n6_pat="BLOCK-TRASH-001.*deletion outside"; n5_exit=0; n5t_pat=""
     else
-      n5_exit=2; n5_pat="BLOCK-TRASH-003.*normalizer"; n6_pat="$n5_pat"
+      n5_pat="BLOCK-TRASH-001.*normalizer"; n6_pat="$n5_pat"; n5_exit=2; n5t_pat="BLOCK-TRASH-003.*could not read this Trash move"
     fi
-    norm_case "NORM-05 [${norm_py}]: an inside target under the symlinked root, refused only when the normalizer cannot run" \
-      "${norm_sbx}/block-rm-prefer-trash.sh" "trash ${NB}/link/Claude/n05" "$NL_CWD" "$n5_exit" "$n5_pat"
+    norm_case "NORM-05 [${norm_py}]: an inside target under the symlinked root, read as inside only when the normalizer runs" \
+      "${norm_sbx}/block-rm-prefer-trash.sh" "rm ${NB}/link/Claude/n05" "$NL_CWD" 2 "$n5_pat"
+    norm_case "NORM-05T [${norm_py}]: a Trash move of it, allowed only when its reader runs (fail closed)" \
+      "${norm_sbx}/block-rm-prefer-trash.sh" "trash ${NB}/link/Claude/n05" "$NL_CWD" "$n5_exit" "$n5t_pat"
     norm_case "NORM-06 [${norm_py}]: a dot-dot escape from the symlinked root is refused in every mode" \
-      "${norm_sbx}/block-rm-prefer-trash.sh" "trash ${NB}/link/Claude/../n06" "$NL_CWD" 2 "$n6_pat"
+      "${norm_sbx}/block-rm-prefer-trash.sh" "rm ${NB}/link/Claude/../n06" "$NL_CWD" 2 "$n6_pat"
     mem_drop_copy "$norm_sbx"
   done
-  norm_sbx="$(norm_seam_copy /nonexistent/python3)" || norm_sbx=""
-  if [ -z "$norm_sbx" ]; then
-    /usr/bin/printf 'FAIL: NORM-07 (no seam copy pinned to /nonexistent/python3)\n'; FAIL=$((FAIL + 1))
-  else
-    norm_case "NORM-07: with no normalizer, rm of an inside target is refused under -001 naming the normalizer (moved from -002)" \
-      "${norm_sbx}/block-rm-prefer-trash.sh" "rm ${NB}/link/Claude/n07" "$NL_CWD" 2 "BLOCK-TRASH-001.*normalizer"
-    mem_drop_copy "$norm_sbx"
-  fi
-  norm_case "NORM-08: a root of / does not admit every target (FM-4: today's refusal kept)" \
-    "$HOOK" "trash ${NB}/real/n08" "$NL_CWD" 2 "BLOCK-TRASH-003" "/"
-  norm_case "NORM-09: a root spelled with a trailing slash admits its inside target" \
-    "$HOOK" "trash ${NB}/real/Claude/n09" "$NL_CWD" 0 "" "${NB}/real/Claude/"
-  norm_case "NORM-10: a root spelled with a trailing dot segment admits its inside target" \
-    "$HOOK" "trash ${NB}/real/Claude/n10" "$NL_CWD" 0 "" "${NB}/real/Claude/."
-  norm_case "NORM-11: a relative root is not anchored to the hook process's directory (today's refusal kept)" \
-    "$HOOK" "trash ${NB}/real/Claude/n11" "$NL_CWD" 2 "BLOCK-TRASH-003" "Claude"
+  norm_case "NORM-08: a root of / does not read every target as inside (FM-4)" \
+    "$HOOK" "rm ${NB}/real/n08" "$NL_CWD" 2 "BLOCK-TRASH-001" "/"
+  norm_case "NORM-09: under a root spelled with a trailing slash an inside target is read as inside" \
+    "$HOOK" "rm ${NB}/real/Claude/n09" "$NL_CWD" 2 "BLOCK-TRASH-002" "${NB}/real/Claude/"
+  norm_case "NORM-10: under a root spelled with a trailing dot segment an inside target is read as inside" \
+    "$HOOK" "rm ${NB}/real/Claude/n10" "$NL_CWD" 2 "BLOCK-TRASH-002" "${NB}/real/Claude/."
+  norm_case "NORM-11: a relative root is not anchored to the hook process's directory " \
+    "$HOOK" "rm ${NB}/real/Claude/n11" "$NL_CWD" 2 "BLOCK-TRASH-001" "Claude"
   norm_sbx="$(mem_hook_copy)" || norm_sbx=""
   if [ -z "$norm_sbx" ]; then
     /usr/bin/printf 'FAIL: NORM-11-MUT (no sandbox copy of the hook)\n'; FAIL=$((FAIL + 1))
   else
     /usr/bin/sed -e 's/^\([[:space:]]*\).*  # M-TRASH-ROOTABS$/\1: # M-TRASH-ROOTABS (removed)/' "$HOOK" > "${norm_sbx}/block-rm-prefer-trash.sh"
     if ra_live "${norm_sbx}/block-rm-prefer-trash.sh"; then
-      norm_case "NORM-11-MUT: a copy without the absolute-root guard admits NORM-11's target, so the guard holds it" \
-        "${norm_sbx}/block-rm-prefer-trash.sh" "trash ${NB}/real/Claude/n11" "$NL_CWD" 0 "" "Claude"
+      norm_case "NORM-11-MUT: a copy without the absolute-root guard reads NORM-11's target as inside, so the guard holds it" \
+        "${norm_sbx}/block-rm-prefer-trash.sh" "rm ${NB}/real/Claude/n11" "$NL_CWD" 2 "BLOCK-TRASH-002" "Claude"
     else
       /usr/bin/printf 'FAIL: NORM-11-MUT the copy is not live (it does not differ from the hook by exactly its one marked line, or does not parse)\n'; FAIL=$((FAIL + 1))
     fi
     mem_drop_copy "$norm_sbx"
   fi
-  # NORM-12 and -13: an outside target reached through a link whose destination ends in a line break
+  # NORM-12: an outside target reached through a link whose destination ends in a line break
   # normalizes to a path that spans two lines. The compare reads the normalizer's output only when it
   # is exactly the two paths and the sentinel, one line each, so such a target is refused as one the
   # hook cannot bring into one form, and it is never compared with a piece of itself (NORM-12-MUT shows
-  # that check live). Both are refused on the pre-fix hooks too, so each pattern names the rule alone.
+  # that check live). A Trash move of such a link moves the link itself and is allowed (NORM-12T).
   /bin/mkdir -p "${NB}/out"
   /bin/ln -s "${NB}/out/n12"$'\n' "${NB}/out/n12-brk"
-  norm_case "NORM-12: a Trash target through a link whose destination ends in a line break is refused" \
-    "$HOOK" "trash ${NB}/out/n12-brk" "$NL_CWD" 2 "BLOCK-TRASH-003"
-  norm_case "NORM-13: rm of a target through the same link is refused under -001, not read as inside" \
+  norm_case "NORM-12: rm of a target through a link whose destination ends in a line break is refused under -001, not read as inside" \
     "$HOOK" "rm ${NB}/out/n12-brk" "$NL_CWD" 2 "BLOCK-TRASH-001"
+  norm_case "NORM-12T: a Trash move of the same link is allowed" \
+    "$HOOK" "trash ${NB}/out/n12-brk" "$NL_CWD" 0
   norm_sbx="$(mem_hook_copy)" || norm_sbx=""
   if [ -z "$norm_sbx" ]; then
     /usr/bin/printf 'FAIL: NORM-12-MUT (no sandbox copy of the hook)\n'; FAIL=$((FAIL + 1))
   else
     /usr/bin/sed -e 's/^\([[:space:]]*\).*  # M-TRASH-NORMLINES$/\1: # M-TRASH-NORMLINES (removed)/' "$HOOK" > "${norm_sbx}/block-rm-prefer-trash.sh"
     if ra_live "${norm_sbx}/block-rm-prefer-trash.sh"; then
-      norm_case "NORM-12-MUT: a copy without the three-line check admits NORM-12's target, so the check holds it" \
-        "${norm_sbx}/block-rm-prefer-trash.sh" "trash ${NB}/out/n12-brk" "$NL_CWD" 0
+      norm_case "NORM-12-MUT: a copy without the three-line check reads NORM-12's target as inside, so the check holds it" \
+        "${norm_sbx}/block-rm-prefer-trash.sh" "rm ${NB}/out/n12-brk" "$NL_CWD" 2 "BLOCK-TRASH-002"
     else
       /usr/bin/printf 'FAIL: NORM-12-MUT the copy is not live (it does not differ from the hook by exactly its one marked line, or does not parse)\n'; FAIL=$((FAIL + 1))
     fi
@@ -2446,8 +2480,8 @@ test_case "HDATA-RX-WRAP: a receiver behind a wrapper stays refused (a declared 
   "$(bash_payload $'env cat <<\'EOF\'\nrm -rf /tmp/hd-w\nEOF')" 2 "BLOCK-TRASH-001"
 test_case "HDATA-RX-GHEXT: a gh extension stays refused" \
   "$(bash_payload $'gh hd-ext <<\'EOF\'\nrm -rf /tmp/hd-gx\nEOF')" 2 "BLOCK-TRASH-001"
-test_case "HDATA-RX-OSA: osascript reading its script from the body stays refused" \
-  "$(bash_payload "$HD_RX_OSA")" 2 "BLOCK-TRASH-003"
+test_case "HDATA-RX-OSA: osascript reading its script from the body is judged, and a protected target in it refused" \
+  "$(bash_payload "$HD_RX_OSA")" 2 "BLOCK-TRASH-003.*protected list"
 test_case "HDATA-RX-MIXED: one data body beside one shell-script body stays refused" \
   "$(bash_payload $'cat <<\'EOF\'; bash <<\'EOS\'\nhello\nEOF\nrm -rf /tmp/hd-mx\nEOS')" 2 "BLOCK-TRASH-001"
 test_case "HDATA-RX-UNTERM: an unterminated body stays refused" \

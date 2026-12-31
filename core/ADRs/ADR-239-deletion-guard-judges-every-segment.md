@@ -6,6 +6,7 @@ release: deletion-guard-judges-every-segment-and-target
 deciders: "Workspace owner (Stage-4 plan gate; Collective Review scope lock; Stage-13 ratification); design chosen at Stage 5 Solutioning against a scored candidate matrix and amended at the scope lock"
 tags: [architecture, security, hooks, deletion-guard, segment-walk, reversibility-moderate]
 supersedes: ADR-235 in-part (Decision 3)
+superseded_by: ADR-257 in-part (Decision 3 for a Trash call)
 source_observations:
   - "The deletion guard allowed a whole line when a git command sat at any command start, or when a deletion verb at a command start named no operand, so a deletion, a Trash call or a Finder delete in another segment of the same line went unjudged."
   - "Its rm-family step judged one verb, picked by priority, so a second rm-family verb on the line could go unjudged with no exit firing at all."
