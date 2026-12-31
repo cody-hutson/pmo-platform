@@ -184,8 +184,10 @@ cannot read is not a clean result. The path-leak guard reports it as not
 evaluated; the scope-segregation guard fails it closed as an incomplete
 extraction, after scanning whatever it could read. Both verdicts are
 mode-coupled. A command longer than 65,536 characters, or a read that passes its
-120-second deadline, is not evaluated either. The forms the guards do not reach
-are named in the table's last row.
+120-second deadline, is not evaluated either. This isn't complete. gh takes a flag
+and its text in more ways than the reader follows, and text written in one of
+those can go unread without a report. The forms the guards do not reach are named
+in the table's last row.
 
 <!-- design-artifact: flow-class=data-flow; name=hosted-body-posting-forms; depicts=core/hooks/lib/hosted-body.sh -->
 | Form | Operand as written | Resolution | Read by path-leak | Read by scope-seg | Unread reason |
@@ -198,7 +200,7 @@ are named in the table's last row.
 | Command substitution | `--body "$(cat P)"`, `--title "$(cat P)"`, `$(< P)`, `$(/bin/cat P)`; the body of `$( … )` or a backtick pair | Read with the same grammar, to a depth of 3 | Yes | Yes | `unresolved` for any other substitution |
 | Program string | `bash -c '…'`, `eval "…"`, `echo "…"` holding a gh invocation | Scan-only: its readable titles and bodies are scanned | Yes | Yes | Tagged `nested-unread`, never reported |
 | Project item | `gh project item-create` / `item-add` with `--body`, `--title` | As inline | No (its gate does not admit the family) | Yes | As inline |
-| **Not reached** | A gh command that the guard's own gate does not admit, every `gh project` command in the path-leak guard among them; a nested operand the reader cannot read; nesting deeper than 3; gh run inside a script the command runs | — | — | — | — |
+| **Not reached** | A gh command that the guard's own gate does not admit, every `gh project` command in the path-leak guard among them; some ways of writing a flag and its text; a nested operand the reader cannot read; nesting deeper than 3; gh run inside a script the command runs | — | — | — | — |
 
 **Their limits are their own, and they are stated where they live:** they fire
 only on the agent's own tool calls, never on a hand-typed command or a web-UI
