@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# hosted-body.sh — the one reader of the text a gh command posts to a hosted issue, pull request,
-# comment, project item or release, for the PreToolUse guards that scan that text (#8332).
+# hosted-body.sh — the one reader of the text a gh command posts to a hosted issue, pull
+# request, comment or project item, for the PreToolUse guards that scan that text (#8332).
 #
 # SOURCED, never executed. No shebang: this file defines constants and functions.
 #
@@ -16,7 +16,7 @@
 #     CWD      the payload's working directory; empty means the process working directory
 #     JQ       the guard's resolved jq, used only to read a `gh api --input` JSON payload
 #     FIELDS   "body", or "body,title" to read titles as well
-#   It sets six variables and returns 0 always:
+#   It sets five variables and returns 0 always:
 #     HB_STATUS   ok | not-evaluated
 #     HB_TEXT     the authored text, every source joined by one newline
 #     HB_SOURCES  one row per source, in HB_TEXT order: <kind>\t<lines>, kind from the closed set
@@ -31,19 +31,6 @@
 #                 written-in-command
 #     HB_FORMS    diagnostic tags, one per line. title-unread: at least one operand the reader could
 #                 not read is a title.
-#     HB_NO_TEXT  how many gh invocations the reader recognised, when every one of them is an edit,
-#                 a close, a reopen or a project field change that is shown to post no text; else 0.
-#                 Two things show it. The call: it stands where a command can begin, its command
-#                 words stand plainly on one line, each flag is on a closed list of flags that carry
-#                 no text, and the name of a flag and a word of its own are literal text. And the
-#                 whole command, from its first character to its last: it is made only of the pieces
-#                 that function plain_text names, and every other command in it is one that function
-#                 known names. A call inside a substitution, a nested program string, any diagnostic
-#                 tag or anything else gives 0. What the shell was told elsewhere, before this
-#                 command, is not seen here. The number covers only what the reader recognised, so a
-#                 guard that acts on it first checks that it equals its own count of posting forms in
-#                 the raw command. gh project item-add, gh api and every create or comment always
-#                 give 0: their present verdict is kept.
 #   No gh invocation, or one with no body or title operand, gives ok with empty text: each guard
 #   keeps its own empty-content verdict.
 #
@@ -71,15 +58,12 @@
 #   residual (tag depth-residual).
 #
 # WHAT IS READ — the closed resolution grammar
-#   Families: gh issue|pr create|new|edit|comment|close|reopen (-b/--body, -F/--body-file including
-#   --body-file=P, attached -FP and `-` for stdin, -t/--title; -c/--comment for close and reopen);
-#   gh api (-f/--raw-field k=v, -F/--field k=v with @file and @-, --input file|-, keys body and, when
-#   asked, title); gh project item-create|item-add|item-edit (--body, --title, --text, --value);
-#   gh release create|new|edit (-n/--notes, -F/--notes-file, -t/--title). -F|--field body=@PATH is
-#   read in every family but the release one. The invocation is any unquoted word gh or */gh followed
-#   by a family, and runs to the end of its segment, so wrapper commands in front of it need no
-#   enumeration. A backslash at the end of a line continues the command: it separates words and is
-#   not one.
+#   Families: gh issue|pr create|edit|comment (-b/--body, -F/--body-file including --body-file=P,
+#   attached -FP and `-` for stdin, -t/--title); gh api (-f/--raw-field k=v, -F/--field k=v with
+#   @file and @-, --input file|-, keys body and, when asked, title); gh project item-create|item-add
+#   (--body, --title). -F|--field body=@PATH is read in every family. The invocation is any unquoted
+#   word gh or */gh followed by a family, and runs to the end of its segment, so wrapper commands in
+#   front of it need no enumeration.
 #   A word resolves only through: literal text; an unquoted ~ or ~/ (the guard's HOME); $NAME,
 #   ${NAME}, ${NAME:-w} and ${NAME-w} from a literal assignment earlier in the same command (never w
 #   when NAME is not so assigned); $(cat P), $(< P) and $(/bin/cat P) as file P; $(cat <<…) as that
@@ -101,9 +85,9 @@
 #   its readable titles and bodies are scanned, its unread operands are tagged nested-unread and
 #   never reported, because a program string and prose about a command cannot be told apart.
 #
-# NOT REACHED: a gh form that isn't in the table of core/standards/gh-api-convention.md § 2.2; a
-# nested operand the reader cannot read (tagged nested-unread, never reported); nesting deeper than
-# 3; gh run inside a script the command runs. Both guards admit the same families.
+# NOT REACHED: gh project item-* in the path-leak guard (its gate does not admit the family; the
+# scope guard reads it); a nested operand the reader cannot read (tagged nested-unread, never
+# reported); nesting deeper than 3; gh run inside a script the command runs.
 #
 # ONE OF THREE LEXICAL MODELS. This reader is the hooks' third lexical model, beside
 # command-position.awk (ADR-187) and block-destructive.sh's script_word_scan and
@@ -142,26 +126,11 @@ BEGIN {
   HOMEV = ENVIRON["HB_AWK_HOME"]
   CWD0 = ENVIRON["HB_AWK_CWD"]
   CDS = "none"; CDP = ""
-  # The words that carry no text, by form: _V takes a value, _B takes none.
-  NT_EDIT_V = " -R --repo -m --milestone -B --base --type --parent --add-label --remove-label --add-assignee --remove-assignee --add-project --remove-project --add-reviewer --remove-reviewer --add-sub-issue --remove-sub-issue --add-blocked-by --remove-blocked-by --add-blocking --remove-blocking "
-  NT_EDIT_B = " --remove-milestone --remove-parent --remove-type "
-  NT_CLOSE_V = " -R --repo -r --reason --duplicate-of "; NT_CLOSE_B = " -d --delete-branch "
-  NT_REL_V = " -R --repo --target "; NT_REL_B = " --draft --latest --prerelease --verify-tag "
-  NT_ITEM_V = " --id --project-id --field --field-id --date --number --iteration-id --single-select-option-id --owner --url --format -q --jq -t --template "; NT_ITEM_B = " --clear "
-  # What a command may be made of when it holds a call that posts no text: the characters outside
-  # quotes, the redirections, the words where a command can begin, and the first words.
-  PLAINC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./:,@%+=-"
-  NPLAINR = split(">/dev/null 1>/dev/null 2>/dev/null &>/dev/null 2>&1 1>&2 >&2", PLAINR, " ")
-  LEAD = " if then elif else while until do ! "
-  FIRST = " gh echo cd sleep true false : cat head tail "
-  # Only a nested level is handed a state.
-  NESTED = (ENVIRON["HB_AWK_STATE"] != "")
-  NPOST = 0; ODD = 0
   load_state(ENVIRON["HB_AWK_STATE"])
   TXT = ""; NIN = 0
 }
 { if (NIN == 0) TXT = $0; else TXT = TXT NL $0; NIN++ }
-END { run(TXT); if (NPOST && (ODD || !plain_text())) emit_post(0); print "@@HB" TB "E" }
+END { run(TXT); print "@@HB" TB "E" }
 
 function load_state(st,    n, i, a, f, nf) {
   if (st == "") return
@@ -204,7 +173,6 @@ function emit_unread(reason, form, raw) {
   print "@@HB" TB "U" TB reason TB form TB clean(raw)
 }
 function emit_form(tag) { print "@@HB" TB "R" TB tag }
-function emit_post(none) { if (none) NPOST++; print "@@HB" TB "P" TB (none ? 1 : 0) }
 function emit_nested(body, nmode,    st) {
   st = snapshot()
   print "@@HB" TB "N" TB nmode TB nlines(body) TB nlines(st)
@@ -213,7 +181,7 @@ function emit_nested(body, nmode,    st) {
 }
 function emit_payload(s) { emit_text("heredoc", "heredoc", s) }
 function wants_descent(b) { return (index(b, "gh") > 0 || index(b, "<<") > 0) }
-function has_gh(v) { return (" " v " ") ~ /[^A-Za-z0-9_.-]gh[ \t\n]+(issue|pr|api|project|release)[ \t\n]/ }
+function has_gh(v) { return (" " v " ") ~ /[^A-Za-z0-9_.-]gh[ \t\n]+(issue|pr|api|project)[ \t\n]/ }
 function bn(v) { sub(/.*\//, "", v); return v }
 
 function norm(p,    q) {
@@ -511,9 +479,8 @@ function lex_tilde(    e) {
   while (P <= SL && substr(S, P, 1) != "/" && !index(META, substr(S, P, 1))) P++
   W_r = 0
 }
-# W_at: where the word starts.
 function lex_word(    start, c, seg, e, aeq) {
-  start = P; W_v = ""; W_r = 1; W_u = 0; W_q = 0; W_catn = 0; W_hdn = 0; W_asg = 0; W_at = P
+  start = P; W_v = ""; W_r = 1; W_u = 0; W_q = 0; W_catn = 0; W_hdn = 0; W_asg = 0
   aeq = 0
   if (match(substr(S, P, 256), /^[A-Za-z_][A-Za-z0-9_]*=/)) { W_asg = RLENGTH; aeq = P + RLENGTH }
   if (substr(S, P, 1) == "~") lex_tilde()
@@ -554,7 +521,7 @@ function store_word(    i) {
   }
   if (W_raw ~ /^[0-9]+$/ && (substr(S, P, 1) == "<" || substr(S, P, 1) == ">")) return
   NW++; CW_v[NW] = W_v; CW_r[NW] = W_r; CW_u[NW] = W_u; CW_q[NW] = W_q; CW_raw[NW] = W_raw
-  CW_asg[NW] = W_asg; CW_hdn[NW] = W_hdn; CW_catn[NW] = W_catn; CW_at[NW] = W_at; CW_nrd[NW] = NRD
+  CW_asg[NW] = W_asg; CW_hdn[NW] = W_hdn; CW_catn[NW] = W_catn
   for (i = 1; i <= W_catn; i++) CW_cat[NW, i] = W_cat[i]
 }
 function set_redir(op) { PEND_OP = op }
@@ -591,124 +558,14 @@ function do_cd(c, cw,    k, t, v) {
 function add_written(p) { if (p != "") { WRITTEN[p] = 1; if (p in HDATTR) delete HDATTR[p] } }
 function add_attr(p, mode) { if (p != "") { HDATTR[p] = mode; WRITTEN[p] = 1 } }
 
-# ---- a call that posts no text ----
-# plain_text: the whole text of the level, from its first character to its last, is made only of the
-# pieces named here: a blank; a separator with a word before it; a redirection that stands as a word
-# by itself; and a word, made of plain characters, single quotes and what plain_dq takes. It reads the
-# text once. The first character that fits no piece gives 0.
-function plain_text(    i, c, d, e, sp, had) {
-  i = 1; sp = 0; had = 0
-  while (i <= SL) {
-    c = substr(S, i, 1); d = substr(S, i + 1, 1)
-    if (c == " " || c == TB) { i++; sp = 1; continue }
-    if (c == NL) { i++; sp = 0; had = 0; continue }
-    if (c == BSL) { if (!sp || d != NL) return 0; i += 2; continue }
-    if (sp) { e = plain_redir(i); if (e) { i = e; sp = 0; continue } }
-    if (c == ";" || c == "&" || c == "|") {
-      if (!had) return 0
-      sp = 0; had = 0
-      if (c != ";" && c == d) { i += 2; continue }
-      if (c == "&" && d == "!") return 0
-      i++; continue
-    }
-    if (c == "=") return 0
-    if (c == "!") { if (d != "" && d != " " && d != TB && d != NL) return 0; i++; sp = 0; had = 1; continue }
-    for (; i <= SL; i++) {
-      c = substr(S, i, 1)
-      if (index(" " TB NL ";&|", c)) break
-      if (index(PLAINC, c)) continue
-      if (c == SQ) i = skip_sq(i + 1); else if (c == DQ) i = plain_dq(i + 1); else return 0
-      if (!i) return 0
-    }
-    sp = 0; had = 1
-  }
-  return 1
-}
-# plain_redir: the position after the redirection that starts at i, when it is one of PLAINR and a
-# word by itself; else 0.
-function plain_redir(i,    k, n) {
-  for (k = 1; k <= NPLAINR; k++) {
-    n = length(PLAINR[k])
-    if (substr(S, i, n) != PLAINR[k]) continue
-    if (i + n > SL || index(" " TB NL ";&|", substr(S, i + n, 1))) return i + n
-  }
-  return 0
-}
-# plain_dq: the position of the closing double quote, from i inside it, when the quotes hold only
-# ordinary characters, a backslash before one of $ ` " \, $NAME, ${NAME}, a numbered parameter, $* and
-# what plain_sub takes, each of these followed by a character that cannot belong to it; else 0.
-function plain_dq(i,    c, d) {
-  while (i <= SL) {
-    c = substr(S, i, 1); d = substr(S, i + 1, 1)
-    if (c == DQ) return i
-    if (c == BSL) { if (d != "$" && d != BQ && d != DQ && d != BSL) return 0; i += 2; continue }
-    if (c != "$" && c != BQ) { i++; continue }
-    if (c == BQ) i = plain_sub(i + 1, BQ)
-    else if (d == "(") i = plain_sub(i + 2, ")")
-    else if (match(substr(S, i, 256), /^\$([A-Za-z_][A-Za-z0-9_]*|[0-9]+|\*|\{([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\})/) && RLENGTH < 256) i += RLENGTH
-    else return 0
-    if (!i || substr(S, i, 1) !~ /[ -Z\]-~]/) return 0
-  }
-  return 0
-}
-# plain_sub: the position after fin, the closing mark of a command substitution, from i inside it,
-# when it holds only plain words and blanks, and not the word case; else 0. So the first closing mark
-# is its end.
-function plain_sub(i, fin,    c, w) {
-  for (w = i; i <= SL; i++) {
-    c = substr(S, i, 1)
-    if (c == fin || c == " " || c == TB) {
-      if (substr(S, w, i - w) == "case") return 0
-      if (c == fin) return i + 1
-      w = i + 1
-    } else if (!index(PLAINC, c) || (c == "=" && i == w)) return 0
-  }
-  return 0
-}
-# known: the current command is one that cannot change what a word of another command means. Where a
-# command can begin, the words of LEAD may stand. Behind them stands a word of FIRST, or an assignment
-# by itself, or fi or done by itself, or nothing.
-function known(    k) {
-  for (k = 1; k <= NW && index(LEAD, " " CW_raw[k] " "); k++) ;
-  if (k > NW) return (NW > 0 && NRD == 0)
-  if (CW_nrd[k] > 0) return 0
-  if (CW_asg[k] > 0) { while (k <= NW) if (CW_asg[k++] == 0) return 0; return (NRD == 0) }
-  if (CW_raw[k] == "fi" || CW_raw[k] == "done") return (NW == 1)
-  return (index(FIRST, " " CW_raw[k] " ") > 0)
-}
-# bare: the command words from word g stand plainly on one line, as a pattern over the raw text
-# sees them.
-function bare(g) {
-  return (substr(S, CW_at[g], 256) ~ /^([^ \t\n]*\/)?gh[ \t]+(issue|pr|project|release)[ \t]+(edit|close|reopen|item-edit)/)
-}
-# no_text: 0 when the words from j on cannot be classed; 1 when they carry no text and hold nothing
-# but a repository flag; 2 when they carry no text and hold at least one listed change. The name of a
-# flag and a word of its own hold no expansion. That a value is one word is what plain_text shows.
-function no_text(j, vals, bools,    v, eq, f) {
-  for (f = 1; j <= NW; j++) {
-    v = CW_v[j]; eq = (substr(v, 1, 1) == "-") ? index(CW_raw[j], "=") : 0
-    if (substr(CW_raw[j], 1, eq ? eq : length(CW_raw[j])) ~ /[$\140]/) return 0
-    if (substr(v, 1, 1) != "-") { if (v == "") return 0; continue }
-    if (CW_raw[j] !~ /^[\042\047]?-/) return 0
-    if (eq) v = substr(v, 1, index(v, "=") - 1)
-    if (v != "-R" && v != "--repo") f = 2
-    if (index(bools, " " v " ")) continue
-    if (!index(vals, " " v " ")) return 0
-    if (eq) { if (substr(v, 1, 2) != "--") return 0; continue }
-    if (++j > NW) return 0
-  }
-  return f
-}
-
-function finish_cmd(sep,    c, k, cw, cb, nf, hdsrc, teeapp, p, op, g, fam, sub1, thiscathd, own) {
+function finish_cmd(sep,    c, k, cw, cb, nf, hdsrc, teeapp, p, op, g, fam, sub1, thiscathd) {
   PEND_OP = ""
   PIPED = (LAST_SEP == "|")
   if (NW == 0 && NRD == 0 && CMD_HD == 0) {
     if (sep != "|") PREV_CAT_HD = 0
     LAST_SEP = sep; return
   }
-  if (!NESTED && !known()) ODD = 1
-  for (k = 1; k <= NW; k++) if (CW_q[k] && has_gh(CW_v[k])) { emit_nested(CW_v[k], "scan"); emit_post(0) }
+  for (k = 1; k <= NW; k++) if (CW_q[k] && has_gh(CW_v[k])) emit_nested(CW_v[k], "scan")
   c = 1
   while (c <= NW && (CW_asg[c] > 0 || (!CW_q[c] && is_reserved(CW_v[c])))) c++
   cw = (c <= NW) ? CW_v[c] : ""; cb = bn(cw)
@@ -742,27 +599,14 @@ function finish_cmd(sep,    c, k, cw, cb, nf, hdsrc, teeapp, p, op, g, fam, sub1
     }
     if (hdsrc) thiscathd = 1
   }
-  # the gh invocation, wherever it sits in the segment. emit_post says whether the call was shown to
-  # post no text. That takes a call of the top level where a command can begin (g == c); known and
-  # plain_text judge what stands in front of it and the rest of the text.
+  # the gh invocation, wherever it sits in the segment
   for (g = 1; g < NW; g++) {
     if (CW_q[g] || !plain(g)) continue
     if (CW_v[g] != "gh" && CW_v[g] !~ /\/gh$/) continue
     fam = CW_v[g + 1]; sub1 = (g + 2 <= NW) ? CW_v[g + 2] : ""
-    own = (!NESTED && g == c && bare(g))
-    if ((fam == "issue" || fam == "pr") && (sub1 == "create" || sub1 == "new" || sub1 == "edit" || sub1 == "comment" || sub1 == "close" || sub1 == "reopen")) {
-      emit_post(own && ((sub1 == "edit" && no_text(g + 3, NT_EDIT_V, NT_EDIT_B) == 2) || ((sub1 == "close" || sub1 == "reopen") && no_text(g + 3, NT_CLOSE_V, NT_CLOSE_B) > 0)))
-      parse_issue(g + 3, sub1); break
-    }
-    if (fam == "api") { emit_post(0); parse_api(g + 2); break }
-    if (fam == "project" && (sub1 == "item-create" || sub1 == "item-add" || sub1 == "item-edit")) {
-      emit_post(own && sub1 == "item-edit" && no_text(g + 3, NT_ITEM_V, NT_ITEM_B) == 2)
-      parse_project(g + 3); break
-    }
-    if (fam == "release" && (sub1 == "create" || sub1 == "new" || sub1 == "edit")) {
-      emit_post(own && sub1 == "edit" && no_text(g + 3, NT_REL_V, NT_REL_B) == 2)
-      parse_release(g + 3); break
-    }
+    if ((fam == "issue" || fam == "pr") && (sub1 == "create" || sub1 == "edit" || sub1 == "comment")) { parse_issue(g + 3); break }
+    if (fam == "api") { parse_api(g + 2); break }
+    if (fam == "project" && (sub1 == "item-create" || sub1 == "item-add")) { parse_project(g + 3); break }
   }
   if (cb == "cd" || cb == "pushd" || cb == "popd") do_cd(c, cb)
   if (c > NW) { for (k = 1; k <= NW; k++) if (CW_asg[k] > 0) set_asg(k) }
@@ -831,18 +675,10 @@ function api_field(k, off, typed,    s, eq, key, vo) {
 }
 function pre(v, p) { return (substr(v, 1, length(p)) == p) }
 function short_attached(v, f) { return (substr(v, 1, 2) == f && length(v) > 2) }
-# unbundle: -dc TEXT is -d and -c TEXT. SET lists the one-letter flags that take no value.
-function unbundle(j, set) { while (CW_v[j] ~ /^-[a-z][A-Za-z]/ && index(set, substr(CW_v[j], 2, 1))) CW_v[j] = "-" substr(CW_v[j], 3) }
-function parse_issue(j, sub1,    v) {
+function parse_issue(j,    v) {
   for (; j <= NW; j++) {
-    unbundle(j, "defw"); v = CW_v[j]
+    v = CW_v[j]
     if (v == "--" && !CW_q[j]) break
-    if (sub1 == "close" || sub1 == "reopen") {
-      if (v == "-c" || v == "--comment") { op_inline(j + 1, 1, "inline", "comment"); j++; continue }
-      if (pre(v, "--comment=")) { op_inline(j, 11, "inline", "comment"); continue }
-      if (short_attached(v, "-c")) { op_inline(j, 3, "inline", "comment"); continue }
-      if (v == "--duplicate-of") { j++; continue }
-    }
     if (v == "-b" || v == "--body") { op_inline(j + 1, 1, "inline", "body"); j++; continue }
     if (pre(v, "--body=")) { op_inline(j, 8, "inline", "body"); continue }
     if (v == "-F" || v == "--body-file" || v == "--field") {
@@ -880,31 +716,10 @@ function parse_project(j,    v) {
     if (v == "--" && !CW_q[j]) break
     if (v == "--body") { op_inline(j + 1, 1, "inline", "body"); j++; continue }
     if (pre(v, "--body=")) { op_inline(j, 8, "inline", "body"); continue }
-    if (v == "--text" || v == "--value") { op_inline(j + 1, 1, "inline", "field-text"); j++; continue }
-    if (pre(v, "--text=")) { op_inline(j, 8, "inline", "field-text"); continue }
-    if (pre(v, "--value=")) { op_inline(j, 9, "inline", "field-text"); continue }
     if (v == "--title") { if (WANT_TITLE) op_inline(j + 1, 1, "title", "title"); j++; continue }
     if (pre(v, "--title=")) { if (WANT_TITLE) op_inline(j, 9, "title", "title"); continue }
     if (v == "-F" || v == "--field") { if (j + 1 <= NW && field_body(j + 1, 1)) op_file(j + 1, 7, "operand-file", "field-file"); j++; continue }
-    if (v == "--owner" || v == "--project-id" || v == "--url" || v == "--format" || v == "-q" || v == "--jq" || v == "-t" || v == "--template" || v == "--id" || v == "--field-id" || v == "--date" || v == "--number" || v == "--iteration-id" || v == "--single-select-option-id") { j++; continue }
-  }
-}
-# parse_release is its own function: -p takes a value for issue|pr create and none for a release, so
-# one shared list of flags to skip could not serve both.
-function parse_release(j,    v) {
-  for (; j <= NW; j++) {
-    unbundle(j, "dp"); v = CW_v[j]
-    if (v == "--" && !CW_q[j]) break
-    if (v == "-n" || v == "--notes") { op_inline(j + 1, 1, "inline", "notes"); j++; continue }
-    if (pre(v, "--notes=")) { op_inline(j, 9, "inline", "notes"); continue }
-    if (short_attached(v, "-n")) { op_inline(j, 3, "inline", "notes"); continue }
-    if (v == "-F" || v == "--notes-file") { op_file(j + 1, 1, "operand-file", "notes-file"); j++; continue }
-    if (pre(v, "--notes-file=")) { op_file(j, 14, "operand-file", "notes-file"); continue }
-    if (short_attached(v, "-F")) { op_file(j, 3, "operand-file", "notes-file"); continue }
-    if (v == "-t" || v == "--title") { if (WANT_TITLE) op_inline(j + 1, 1, "title", "title"); j++; continue }
-    if (pre(v, "--title=")) { if (WANT_TITLE) op_inline(j, 9, "title", "title"); continue }
-    if (short_attached(v, "-t")) { if (WANT_TITLE) op_inline(j, 3, "title", "title"); continue }
-    if (v == "-R" || v == "--repo" || v == "--target" || v == "--tag" || v == "--notes-start-tag" || v == "--discussion-category") { j++; continue }
+    if (v == "--owner" || v == "--project-id" || v == "--url" || v == "--format" || v == "-q" || v == "--jq" || v == "-t" || v == "--template") { j++; continue }
   }
 }
 
@@ -934,7 +749,6 @@ function run(s,    c, c2, c3) {
   while (P <= SL) {
     c = substr(S, P, 1)
     if (c == " " || c == TB) { P++; continue }
-    if (c == BSL && substr(S, P + 1, 1) == NL) { P += 2; continue }
     if (c == NL) { P++; finish_cmd(NL); read_heredocs(); continue }
     if (c == "#") { while (P <= SL && substr(S, P, 1) != NL) P++; continue }
     if (c == ";") { P++; if (substr(S, P, 1) == ";") P++; finish_cmd(";"); continue }
@@ -1194,9 +1008,6 @@ _hb_records() {
       R)
         _hb_form "$_HB_F2"
         ;;
-      P)
-        case "$_HB_F2" in 1) _HB_P1=$(( _HB_P1 + 1 )) ;; *) _HB_P0=1 ;; esac
-        ;;
       N)
         case "$_HB_F3" in ''|*[!0-9]*) _HB_BAD=1; break ;; esac
         case "$_HB_F4" in ''|*[!0-9]*) _HB_BAD=1; break ;; esac
@@ -1228,7 +1039,6 @@ hosted_body_extract() {
   local _hb_cmd="${1-}" _hb_cwd="${2-}" _hb_fields="${4-body}"
   local _hb_i=0 _hb_text _hb_mode _hb_state _hb_depth _hb_out _hb_rc
   HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""; HB_FORMS=""; HB_STATUS=ok
-  HB_NO_TEXT=0; _HB_P0=0; _HB_P1=0
   _HB_JQ="${3-}"
   _HB_WANT_TITLE=0
   case ",${_hb_fields}," in *,title,*) _HB_WANT_TITLE=1 ;; esac
@@ -1269,8 +1079,6 @@ hosted_body_extract() {
       return 0
     fi
   done
-  # Only here: every earlier return leaves HB_NO_TEXT at 0.
-  if [ "$_HB_P0" = 0 ] && [ "$_HB_P1" -gt 0 ] && [ "$HB_STATUS" = ok ] && [ -z "${HB_TEXT}${HB_UNREAD}${HB_FORMS}" ]; then HB_NO_TEXT="$_HB_P1"; fi
   return 0
 }
 
@@ -1278,7 +1086,7 @@ hosted_body_canary() {
   if command -v hosted_body_extract >/dev/null 2>&1; then
     hosted_body_extract "gh issue comment 1 --body 'hb-canary-7f3a'" "" "${1-}" body
   else
-    HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""; HB_FORMS=""; HB_STATUS=not-evaluated; HB_NO_TEXT=0
+    HB_TEXT=""; HB_SOURCES=""; HB_UNREAD=""; HB_FORMS=""; HB_STATUS=not-evaluated
   fi
   return 0
 }

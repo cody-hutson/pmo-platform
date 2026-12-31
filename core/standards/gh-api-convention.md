@@ -179,31 +179,25 @@ the text a gh command posts, through one shared reader,
 
 Both read the forms in the table below, and neither reads the command string
 itself, so an operand path is never taken for content. An operand the reader
-cannot read is not a clean result. A call that posts no text at all, a label or a
-project field change, is not a filing: the scope-segregation guard lets it
-through, and only when its own words show it and the whole command is made of a
-short closed list of plain pieces. Write it plainly, as a command of its own. The
-path-leak guard reports an unread operand as not
+cannot read is not a clean result. The path-leak guard reports it as not
 evaluated; the scope-segregation guard fails it closed as an incomplete
 extraction, after scanning whatever it could read. Both verdicts are
 mode-coupled. A command longer than 65,536 characters, or a read that passes its
-120-second deadline, is not evaluated either. A gh form that isn't in this table
-is not read. Release notes are posted as text and never as a notes file, so write
-the stripped body to a file in an earlier command and pass
-`--notes "$(cat P)"` with a literal `P`.
+120-second deadline, is not evaluated either. The forms the guards do not reach
+are named in the table's last row.
 
 <!-- design-artifact: flow-class=data-flow; name=hosted-body-posting-forms; depicts=core/hooks/lib/hosted-body.sh -->
 | Form | Operand as written | Resolution | Read by path-leak | Read by scope-seg | Unread reason |
 |---|---|---|---|---|---|
-| Inline body or title | `--body` / `-b`, `--title` / `-t` on an issue or pull-request create, edit or comment; `gh api` with the path of an issue or a pull request written out in the call, `-f` / `--raw-field` and `-F` / `--field` with `body=` (and `title=`); `--comment` / `-c` on a close or a reopen; `--notes` / `-n` and `--title` / `-t` on a release create or edit. `gh issue new`, `gh pr new` and `gh release new` are read as `create` | Literal text, and variables from a literal assignment earlier in the same command | Body and title | Body and title | `unresolved` when the value is made only of unresolved expansions; literal text beside them is scanned |
-| Body file | `--body-file P`, `--body-file=P`, `-F P`, `-FP`; `-F` / `--field body=@P` in every family but the release one, and `title=@P` in `gh api`; `--notes-file P`, `-F P` on a release create or edit | `P` quoted, bare or a variable, by the closed grammar; a relative `P` against the last literal `cd`, else the payload's working directory | Yes | Yes | `unresolved` (built at run time, or after a `cd` whose target is not literal); `absent`; `unreadable` (including a FIFO or a device); `oversize` (over 1 MiB); `written-in-command` (a `>`, `>>` or `tee` earlier in the same command targets it) |
-| Stdin body or title | `--body-file -`, `-F body=@-`, `-F title=@-` in `gh api`, `--input -`, `--notes-file -` | The invocation's own here-document, a `cat <<…` stage piped into it, a here-string, or a `< path` redirect | Yes | Yes | `stdin` for any other stdin |
+| Inline body or title | `--body` / `-b`, `--title` / `-t`; `gh api -f` / `--raw-field` and `-F` / `--field` with `body=` (and `title=`) | Literal text, and variables from a literal assignment earlier in the same command | Body and title | Body and title | `unresolved` when the value is made only of unresolved expansions; literal text beside them is scanned |
+| Body file | `--body-file P`, `--body-file=P`, `-F P`, `-FP`; `-F` / `--field body=@P` in every family, and `title=@P` in `gh api` | `P` quoted, bare or a variable, by the closed grammar; a relative `P` against the last literal `cd`, else the payload's working directory | Yes | Yes | `unresolved` (built at run time, or after a `cd` whose target is not literal); `absent`; `unreadable` (including a FIFO or a device); `oversize` (over 1 MiB); `written-in-command` (a `>`, `>>` or `tee` earlier in the same command targets it) |
+| Stdin body or title | `--body-file -`, `-F body=@-`, `-F title=@-` in `gh api`, `--input -` | The invocation's own here-document, a `cat <<…` stage piped into it, a here-string, or a `< path` redirect | Yes | Yes | `stdin` for any other stdin |
 | `gh api --input` payload | `--input P` | Valid JSON: the string values of `body` and `title` at any depth. Anything else is scanned raw and is not evaluated | Yes | Yes | As a body file |
 | Here-document | `cat > P <<'EOF'` before `--body-file P`; `--body "$(cat <<'EOF' … )"` | Counts as read for an operand only when it is the invocation's own stdin, or its `cat` / `tee` consumer writes the operand's path. Every payload is scanned as content | Yes | Yes | Otherwise the operand keeps its own reason |
 | Command substitution | `--body "$(cat P)"`, `--title "$(cat P)"`, `$(< P)`, `$(/bin/cat P)`; the body of `$( … )` or a backtick pair | Read with the same grammar, to a depth of 3 | Yes | Yes | `unresolved` for any other substitution |
 | Program string | `bash -c '…'`, `eval "…"`, `echo "…"` holding a gh invocation | Scan-only: its readable titles and bodies are scanned | Yes | Yes | Tagged `nested-unread`, never reported |
-| Project item | `gh project item-create` / `item-add` / `item-edit` with `--body`, `--title`, `--text`, `--value` | As inline | Body and title | Body and title | As inline |
-| **Not reached** | A gh form that isn't in this table; a nested operand the reader cannot read; nesting deeper than 3; gh run inside a script the command runs. Both guards admit the same gh forms | — | — | — | — |
+| Project item | `gh project item-create` / `item-add` with `--body`, `--title` | As inline | No (its gate does not admit the family) | Yes | As inline |
+| **Not reached** | `gh project item-*` in the path-leak guard; a nested operand the reader cannot read; nesting deeper than 3; gh run inside a script the command runs | — | — | — | — |
 
 **Their limits are their own, and they are stated where they live:** they fire
 only on the agent's own tool calls, never on a hand-typed command or a web-UI

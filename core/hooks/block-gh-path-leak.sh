@@ -1,6 +1,6 @@
 #!/bin/bash
-# block-gh-path-leak.sh — PreToolUse hook: catch operator-local path leaks in the
-# text a gh command posts, before it reaches a PUBLIC repo (#1137).
+# block-gh-path-leak.sh — PreToolUse hook: catch operator-local path leaks in
+# gh issue/PR bodies before they post to a PUBLIC repo (#1137).
 # hook-owner: core/rules/git-workflow.md
 #
 # Extends the path-portability guard (#529) to the gh-issue-ops surface. The #529
@@ -10,14 +10,13 @@
 #
 # Consumes the SHARED primitive core/deploy/tools/path-leak-patterns.sh
 # (PATH_LEAK_RE_* + path_leak_scan_line) — patterns + exempt predicate are shared;
-# the gh-text corpus + the extraction below are this hook's per-surface job.
+# the gh-body corpus + the body-extraction below are this hook's per-surface job.
 #
-# WHAT IT READS (#8332): the text the command posts, in every gh form of the table in
-# core/standards/gh-api-convention.md § 2.2, through the shared reader lib/hosted-body.sh —
-# inline titles and bodies, comments, release notes and project field text, the files that hold
-# them (quoted, variable or bare), a `gh api --input` JSON payload, a here-document fed to the gh
-# invocation, and the body of a $( … ) — never the command string itself, so an operand PATH is
-# not scanned as title or body text. The reader's closed resolution grammar is in its header.
+# WHAT IT READS (#8332): the text the command posts, through the shared reader
+# lib/hosted-body.sh — inline titles and bodies, the files that hold them (quoted, variable
+# or bare), a `gh api --input` JSON payload, a here-document fed to the gh invocation, and
+# the body of a $( … ) — never the command string itself, so an operand PATH is not
+# scanned as title or body text. The reader's closed resolution grammar is in its header.
 # An operand it cannot read (a path built at run time, a file the same command writes, an
 # absent file, stdin it cannot see) is NOT a clean result: it gets the mode-coupled
 # INPUT-NOT-EVALUATED verdict (ADR-078 D2), with a notice saying how to make it readable.
@@ -32,10 +31,10 @@
 # second notice names its field and the reason and does not quote it, because the text that matched
 # can stand in it. When nothing matched, the one notice quotes the operand as it was written.
 #
-# NOT REACHED: a gh form that isn't in the table of core/standards/gh-api-convention.md
-# § 2.2; a nested operand the reader cannot read (tagged nested-unread, never reported);
-# nesting deeper than 3; gh run inside a script the command runs. The scope-segregation
-# guard admits the same gh forms.
+# NOT REACHED: gh project item-* (the gh-write gate below does not admit the family; the
+# scope-segregation guard reads it); a nested operand the reader cannot read (tagged
+# nested-unread, never reported); nesting deeper than 3; gh run inside a script the
+# command runs.
 #
 # HONEST coverage limit: a PreToolUse hook fires only on Claude's OWN gh tool calls.
 # It does NOT cover operator-typed gh in a separate shell or GitHub web-UI edits —
@@ -70,15 +69,11 @@ set -euo pipefail
 export PATH="/usr/bin:/bin"
 
 readonly GREP="/usr/bin/grep"
-readonly AWK="/usr/bin/awk"
 readonly PRINTF="/usr/bin/printf"
 readonly CAT="/bin/cat"
 readonly TR="/usr/bin/tr"
 readonly DATE="/bin/date"
 readonly SHASUM="/usr/bin/shasum"
-# Every gh form that can post text to a hosted work item, project item or release. The list is the
-# table in core/standards/gh-api-convention.md § 2.2; both filing guards carry this same line.
-readonly GH_POSTING_FORMS='gh[[:space:]]+(issue|pr)[[:space:]]+(create|new|edit|comment|close|reopen)|gh[[:space:]]+api[[:space:]]+[^|;&]*(issues|pulls)|gh[[:space:]]+project[[:space:]]+item-(create|add|edit)|gh[[:space:]]+release[[:space:]]+(create|new|edit)'
 # jq is resolved below via lib/dep-resolve.sh (once HOOK_DIR is known), from a fixed
 # absolute-path allowlist — never $PATH — so the anti-hijack PATH pin still holds
 # (GHSA-9cjm-v22x-4x33).
@@ -215,17 +210,8 @@ if command -v scope_guard_gate >/dev/null 2>&1; then scope_guard_gate "$CWD"; fi
 COMMAND="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r '.tool_input.command // empty')"
 [ -z "$COMMAND" ] && exit 0
 
-# A command may go on over several lines. The gate reads line by line, so it is given the text with
-# its continued lines joined. The reader always gets the command as it was received.
-COMMAND_CMDPOS="$COMMAND"
-case "$COMMAND" in
-  *"\\"$'\n'*)
-    COMMAND_CMDPOS="$(LC_ALL=C "$AWK" '{ if (sub(/\\$/, "")) printf "%s", $0; else print }' <<< "$COMMAND" 2>/dev/null)" || COMMAND_CMDPOS=""
-    if [ -z "$COMMAND_CMDPOS" ]; then COMMAND_CMDPOS="$COMMAND"; fi ;;
-esac
-
-# Only act on a gh form that can post text (GH_POSTING_FORMS). Reads (view/list) carry no
-# authored text → skip.
+# Only act on gh issue/PR WRITES (create / edit / comment) or gh api writes to
+# issues/pulls. Reads (view/list) carry no authored body → skip.
 #
 # FED BY HERE-STRING, NEVER BY A PIPE (GHSA-xxjm-mhfm-xq5v). Piped into `grep -q`, a write
 # command longer than the pipe's capacity (64 KiB) killed its writer with SIGPIPE, `pipefail`
@@ -235,7 +221,7 @@ esac
 # Pinned by tests/ghsa-xxjm-long-input-matchers.test.sh — keep the gate line's shape in step
 # with that suite's to_old_shape.
 _gate_rc=
-{ _gate_rc=0; "$GREP" -qE "$GH_POSTING_FORMS" || _gate_rc=$?; } <<< "$COMMAND_CMDPOS" || true
+{ _gate_rc=0; "$GREP" -qE 'gh[[:space:]]+(issue|pr)[[:space:]]+(create|edit|comment)|gh[[:space:]]+api[[:space:]]+[^|;&]*(issues|pulls)' || _gate_rc=$?; } <<< "$COMMAND" || true
 if [ -z "$_gate_rc" ]; then
   log_error "INPUT-NOT-EVALUATED: the gh-write gate's here-string could not be created (temp file)"
   _pmode="$(get_mode)"
@@ -249,7 +235,7 @@ fi
 [ "$_gate_rc" = 0 ] || exit 0
 
 # --- SHARED PRIMITIVE gate (mode-gated posture — GHSA-g9g6-28c9-vrx5). We are now
-# committed to scanning the text a gh command posts, which REQUIRES the co-shipped primitive's API
+# committed to scanning a gh issue/PR body, which REQUIRES the co-shipped primitive's API
 # (path_leak_scan_line). Missing, syntactically broken (bash -n), OR present-but-empty/
 # truncated (sources cleanly yet defines nothing) all mean the scan cannot run — treat
 # exactly like a missing jq (GHSA-9cjm posture): enforce fails CLOSED (deny the gh write),
