@@ -589,15 +589,15 @@ case "$TOOL_NAME" in
         hosted_body_extract "$COMMAND" "$CWD" "$JQ" body,title
         CONTENT="$HB_TEXT"
         # A call that posts no text leaves early, further down ({{ADR:filing-guard-posting-forms}}).
-        # The reader vouches only for the calls it recognised. If the raw command shows more posting
-        # forms than that, one of them is hidden from the reader, and the rules below decide as they
-        # always did.
+        # The reader vouches only for the calls it recognised. If the raw command does not show
+        # exactly as many posting forms, the reader and the command disagree, and the rules below
+        # decide as they always did.
         if [ "${HB_NO_TEXT:-0}" -gt 0 ]; then
           _forms="$("$GREP" -oE "$GH_POSTING_FORMS" <<< "$COMMAND_CMDPOS")" || _forms=""
           _nl=$'\n'; _breaks="${_forms//[!$_nl]/}"
           case "$_forms" in
             ''|*[[:space:]]api[[:space:]]*) ;;
-            *) if [ $(( ${#_breaks} + 1 )) -le "$HB_NO_TEXT" ]; then NO_TEXT=1; fi ;;
+            *) if [ $(( ${#_breaks} + 1 )) -eq "$HB_NO_TEXT" ]; then NO_TEXT=1; fi ;;
           esac
         fi
         if [ -n "$HB_UNREAD" ]; then
@@ -854,7 +854,7 @@ inactive_org_block() {
 # What SEG-002 says to do, in the same words wherever it answers. SEG2_READ: how to post a text that
 # can be read. SEG2_HOW adds how to write a call that posts none, for a read that came back empty.
 readonly SEG2_READ="post the text so that it can be read: in gh as an inline --body, as --comment on a close, --notes on a release or --text on a project field, or as a --body-file with a literal path or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it; for MCP, as a string in the call's text field"
-readonly SEG2_HOW="${SEG2_READ}. For a call that posts no text, write its words as they are, put a variable that is a flag's value in double quotes, start the command with gh, and name no other posting command in it, not even in a comment"
+readonly SEG2_HOW="${SEG2_READ}. Write a call that posts no text plainly, as a command of its own, with a variable that is a flag's value in double quotes"
 
 # ==========================================================================
 # STEP 4 — ROUTE BY SCOPE

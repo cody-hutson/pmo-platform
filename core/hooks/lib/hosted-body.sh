@@ -32,17 +32,18 @@
 #     HB_FORMS    diagnostic tags, one per line. title-unread: at least one operand the reader could
 #                 not read is a title.
 #     HB_NO_TEXT  how many gh invocations the reader recognised, when every one of them is an edit,
-#                 a close, a reopen or a project field change whose own words, as written, show that
-#                 it posts no text; else 0. The command words stand plainly on one line, and nothing
-#                 but assignments and reserved words stands in front of them. Each flag is on a
-#                 closed list of flags that carry no text. The name of a flag and a word of its own
-#                 are literal text. The value of a flag is one word: outside double quotes it holds
-#                 no expansion, and inside them only the few that function shown names. The call ends
-#                 where a command can end. Anything else, a nested program string or any diagnostic
-#                 tag gives 0. The number covers only what the reader recognised, so a guard that
-#                 acts on it compares it with its own count of posting forms in the raw command
-#                 first. gh project item-add, gh api and every create or comment always give 0:
-#                 their present verdict is kept.
+#                 a close, a reopen or a project field change that is shown to post no text; else 0.
+#                 Two things show it. The call: it stands where a command can begin, its command
+#                 words stand plainly on one line, each flag is on a closed list of flags that carry
+#                 no text, and the name of a flag and a word of its own are literal text. And the
+#                 whole command, from its first character to its last: it is made only of the pieces
+#                 that function plain_text names, and every other command in it is one that function
+#                 known names. A call inside a substitution, a nested program string, any diagnostic
+#                 tag or anything else gives 0. What the shell was told elsewhere, before this
+#                 command, is not seen here. The number covers only what the reader recognised, so a
+#                 guard that acts on it first checks that it equals its own count of posting forms in
+#                 the raw command. gh project item-add, gh api and every create or comment always
+#                 give 0: their present verdict is kept.
 #   No gh invocation, or one with no body or title operand, gives ok with empty text: each guard
 #   keeps its own empty-content verdict.
 #
@@ -147,11 +148,20 @@ BEGIN {
   NT_CLOSE_V = " -R --repo -r --reason --duplicate-of "; NT_CLOSE_B = " -d --delete-branch "
   NT_REL_V = " -R --repo --target "; NT_REL_B = " --draft --latest --prerelease --verify-tag "
   NT_ITEM_V = " --id --project-id --field --field-id --date --number --iteration-id --single-select-option-id --owner --url --format -q --jq -t --template "; NT_ITEM_B = " --clear "
+  # What a command may be made of when it holds a call that posts no text: the characters outside
+  # quotes, the redirections, the words where a command can begin, and the first words.
+  PLAINC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./:,@%+=-"
+  NPLAINR = split(">/dev/null 1>/dev/null 2>/dev/null &>/dev/null 2>&1 1>&2 >&2", PLAINR, " ")
+  LEAD = " if then elif else while until do ! "
+  FIRST = " gh echo cd sleep true false : cat head tail "
+  # Only a nested level is handed a state.
+  NESTED = (ENVIRON["HB_AWK_STATE"] != "")
+  NPOST = 0; ODD = 0
   load_state(ENVIRON["HB_AWK_STATE"])
   TXT = ""; NIN = 0
 }
 { if (NIN == 0) TXT = $0; else TXT = TXT NL $0; NIN++ }
-END { run(TXT); print "@@HB" TB "E" }
+END { run(TXT); if (NPOST && (ODD || !plain_text())) emit_post(0); print "@@HB" TB "E" }
 
 function load_state(st,    n, i, a, f, nf) {
   if (st == "") return
@@ -194,7 +204,7 @@ function emit_unread(reason, form, raw) {
   print "@@HB" TB "U" TB reason TB form TB clean(raw)
 }
 function emit_form(tag) { print "@@HB" TB "R" TB tag }
-function emit_post(none) { print "@@HB" TB "P" TB (none ? 1 : 0) }
+function emit_post(none) { if (none) NPOST++; print "@@HB" TB "P" TB (none ? 1 : 0) }
 function emit_nested(body, nmode,    st) {
   st = snapshot()
   print "@@HB" TB "N" TB nmode TB nlines(body) TB nlines(st)
@@ -544,7 +554,7 @@ function store_word(    i) {
   }
   if (W_raw ~ /^[0-9]+$/ && (substr(S, P, 1) == "<" || substr(S, P, 1) == ">")) return
   NW++; CW_v[NW] = W_v; CW_r[NW] = W_r; CW_u[NW] = W_u; CW_q[NW] = W_q; CW_raw[NW] = W_raw
-  CW_asg[NW] = W_asg; CW_hdn[NW] = W_hdn; CW_catn[NW] = W_catn; CW_at[NW] = W_at
+  CW_asg[NW] = W_asg; CW_hdn[NW] = W_hdn; CW_catn[NW] = W_catn; CW_at[NW] = W_at; CW_nrd[NW] = NRD
   for (i = 1; i <= W_catn; i++) CW_cat[NW, i] = W_cat[i]
 }
 function set_redir(op) { PEND_OP = op }
@@ -582,34 +592,89 @@ function add_written(p) { if (p != "") { WRITTEN[p] = 1; if (p in HDATTR) delete
 function add_attr(p, mode) { if (p != "") { HDATTR[p] = mode; WRITTEN[p] = 1 } }
 
 # ---- a call that posts no text ----
-# shown: word k, as written, holds nothing but what is named here, so it is one word whatever its
-# variables hold. Its first n characters are literal text. After them, and only inside double quotes,
-# it may hold $NAME, ${NAME}, a numbered parameter, $* and a command substitution, each followed by a
-# character that cannot belong to it. A character outside quotes is one that cannot split the word.
-function shown(k, n,    p, q, e, c, dq) {
-  p = CW_at[k]; e = p + length(CW_raw[k]); n += p; dq = 0
-  while (p < e) {
-    c = substr(S, p, 1); q = p + 1
-    if (c == BSL) q++
-    else if (c == DQ) dq = !dq
-    else if (c == SQ && !dq) q = skip_sq(q) + 1
-    else if (c == "$" || c == BQ) {
-      if (!dq || p < n) return 0
-      if (c == BQ) q = skip_bq(q) + 1
-      else if (match(substr(S, p, 256), /^\$([A-Za-z_][A-Za-z0-9_]*|[0-9]+|\*|\{([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\})/) && RLENGTH < 256) q = p + RLENGTH
-      else if (substr(S, q, 1) == "(" && substr(S, q + 1, 1) != "(") q = cap_paren(q + 1) + 1
-      else return 0
-      if (substr(S, q, 1) !~ /[ -Z\]-~]/) return 0
+# plain_text: the whole text of the level, from its first character to its last, is made only of the
+# pieces named here: a blank; a separator with a word before it; a redirection that stands as a word
+# by itself; and a word, made of plain characters, single quotes and what plain_dq takes. It reads the
+# text once. The first character that fits no piece gives 0.
+function plain_text(    i, c, d, e, sp, had) {
+  i = 1; sp = 0; had = 0
+  while (i <= SL) {
+    c = substr(S, i, 1); d = substr(S, i + 1, 1)
+    if (c == " " || c == TB) { i++; sp = 1; continue }
+    if (c == NL) { i++; sp = 0; had = 0; continue }
+    if (c == BSL) { if (!sp || d != NL) return 0; i += 2; continue }
+    if (sp) { e = plain_redir(i); if (e) { i = e; sp = 0; continue } }
+    if (c == ";" || c == "&" || c == "|") {
+      if (!had) return 0
+      sp = 0; had = 0
+      if (c != ";" && c == d) { i += 2; continue }
+      if (c == "&" && d == "!") return 0
+      i++; continue
     }
-    else if (!dq && c ~ /[ -~]/ && c !~ /[A-Za-z0-9_.\/:,@%+=-]/) return 0
-    p = q
+    if (c == "=") return 0
+    if (c == "!") { if (d != "" && d != " " && d != TB && d != NL) return 0; i++; sp = 0; had = 1; continue }
+    for (; i <= SL; i++) {
+      c = substr(S, i, 1)
+      if (index(" " TB NL ";&|", c)) break
+      if (index(PLAINC, c)) continue
+      if (c == SQ) i = skip_sq(i + 1); else if (c == DQ) i = plain_dq(i + 1); else return 0
+      if (!i) return 0
+    }
+    sp = 0; had = 1
   }
   return 1
 }
-# ends_call: a command can end at sep, and the words stand in a command, not in a list or a pattern.
-function ends_call(sep) {
-  if (GRP_LIST[GDEPTH]) return 0
-  return (sep == "" || sep == NL || sep == ";" || sep == "&" || sep == "&&" || sep == "||" || sep == "|" || sep == ")")
+# plain_redir: the position after the redirection that starts at i, when it is one of PLAINR and a
+# word by itself; else 0.
+function plain_redir(i,    k, n) {
+  for (k = 1; k <= NPLAINR; k++) {
+    n = length(PLAINR[k])
+    if (substr(S, i, n) != PLAINR[k]) continue
+    if (i + n > SL || index(" " TB NL ";&|", substr(S, i + n, 1))) return i + n
+  }
+  return 0
+}
+# plain_dq: the position of the closing double quote, from i inside it, when the quotes hold only
+# ordinary characters, a backslash before one of $ ` " \, $NAME, ${NAME}, a numbered parameter, $* and
+# what plain_sub takes, each of these followed by a character that cannot belong to it; else 0.
+function plain_dq(i,    c, d) {
+  while (i <= SL) {
+    c = substr(S, i, 1); d = substr(S, i + 1, 1)
+    if (c == DQ) return i
+    if (c == BSL) { if (d != "$" && d != BQ && d != DQ && d != BSL) return 0; i += 2; continue }
+    if (c != "$" && c != BQ) { i++; continue }
+    if (c == BQ) i = plain_sub(i + 1, BQ)
+    else if (d == "(") i = plain_sub(i + 2, ")")
+    else if (match(substr(S, i, 256), /^\$([A-Za-z_][A-Za-z0-9_]*|[0-9]+|\*|\{([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\})/) && RLENGTH < 256) i += RLENGTH
+    else return 0
+    if (!i || substr(S, i, 1) !~ /[ -Z\]-~]/) return 0
+  }
+  return 0
+}
+# plain_sub: the position after fin, the closing mark of a command substitution, from i inside it,
+# when it holds only plain words and blanks, and not the word case; else 0. So the first closing mark
+# is its end.
+function plain_sub(i, fin,    c, w) {
+  for (w = i; i <= SL; i++) {
+    c = substr(S, i, 1)
+    if (c == fin || c == " " || c == TB) {
+      if (substr(S, w, i - w) == "case") return 0
+      if (c == fin) return i + 1
+      w = i + 1
+    } else if (!index(PLAINC, c) || (c == "=" && i == w)) return 0
+  }
+  return 0
+}
+# known: the current command is one that cannot change what a word of another command means. Where a
+# command can begin, the words of LEAD may stand. Behind them stands a word of FIRST, or an assignment
+# by itself, or fi or done by itself, or nothing.
+function known(    k) {
+  for (k = 1; k <= NW && index(LEAD, " " CW_raw[k] " "); k++) ;
+  if (k > NW) return (NW > 0 && NRD == 0)
+  if (CW_nrd[k] > 0) return 0
+  if (CW_asg[k] > 0) { while (k <= NW) if (CW_asg[k++] == 0) return 0; return (NRD == 0) }
+  if (CW_raw[k] == "fi" || CW_raw[k] == "done") return (NW == 1)
+  return (index(FIRST, " " CW_raw[k] " ") > 0)
 }
 # bare: the command words from word g stand plainly on one line, as a pattern over the raw text
 # sees them.
@@ -617,12 +682,12 @@ function bare(g) {
   return (substr(S, CW_at[g], 256) ~ /^([^ \t\n]*\/)?gh[ \t]+(issue|pr|project|release)[ \t]+(edit|close|reopen|item-edit)/)
 }
 # no_text: 0 when the words from j on cannot be classed; 1 when they carry no text and hold nothing
-# but a repository flag; 2 when they carry no text and hold at least one listed change.
+# but a repository flag; 2 when they carry no text and hold at least one listed change. The name of a
+# flag and a word of its own hold no expansion. That a value is one word is what plain_text shows.
 function no_text(j, vals, bools,    v, eq, f) {
-  if (MODE == "scan") return 0
   for (f = 1; j <= NW; j++) {
     v = CW_v[j]; eq = (substr(v, 1, 1) == "-") ? index(CW_raw[j], "=") : 0
-    if (!shown(j, eq ? eq : length(CW_raw[j]))) return 0
+    if (substr(CW_raw[j], 1, eq ? eq : length(CW_raw[j])) ~ /[$\140]/) return 0
     if (substr(v, 1, 1) != "-") { if (v == "") return 0; continue }
     if (CW_raw[j] !~ /^[\042\047]?-/) return 0
     if (eq) v = substr(v, 1, index(v, "=") - 1)
@@ -630,7 +695,7 @@ function no_text(j, vals, bools,    v, eq, f) {
     if (index(bools, " " v " ")) continue
     if (!index(vals, " " v " ")) return 0
     if (eq) { if (substr(v, 1, 2) != "--") return 0; continue }
-    if (++j > NW || !shown(j, 0)) return 0
+    if (++j > NW) return 0
   }
   return f
 }
@@ -642,6 +707,7 @@ function finish_cmd(sep,    c, k, cw, cb, nf, hdsrc, teeapp, p, op, g, fam, sub1
     if (sep != "|") PREV_CAT_HD = 0
     LAST_SEP = sep; return
   }
+  if (!NESTED && !known()) ODD = 1
   for (k = 1; k <= NW; k++) if (CW_q[k] && has_gh(CW_v[k])) { emit_nested(CW_v[k], "scan"); emit_post(0) }
   c = 1
   while (c <= NW && (CW_asg[c] > 0 || (!CW_q[c] && is_reserved(CW_v[c])))) c++
@@ -677,12 +743,13 @@ function finish_cmd(sep,    c, k, cw, cb, nf, hdsrc, teeapp, p, op, g, fam, sub1
     if (hdsrc) thiscathd = 1
   }
   # the gh invocation, wherever it sits in the segment. emit_post says whether the call was shown to
-  # post no text; g == c means that nothing but assignments and reserved words stands in front of it.
+  # post no text. That takes a call of the top level where a command can begin (g == c); known and
+  # plain_text judge what stands in front of it and the rest of the text.
   for (g = 1; g < NW; g++) {
     if (CW_q[g] || !plain(g)) continue
     if (CW_v[g] != "gh" && CW_v[g] !~ /\/gh$/) continue
     fam = CW_v[g + 1]; sub1 = (g + 2 <= NW) ? CW_v[g + 2] : ""
-    own = (g == c && ends_call(sep) && bare(g))
+    own = (!NESTED && g == c && bare(g))
     if ((fam == "issue" || fam == "pr") && (sub1 == "create" || sub1 == "new" || sub1 == "edit" || sub1 == "comment" || sub1 == "close" || sub1 == "reopen")) {
       emit_post(own && ((sub1 == "edit" && no_text(g + 3, NT_EDIT_V, NT_EDIT_B) == 2) || ((sub1 == "close" || sub1 == "reopen") && no_text(g + 3, NT_CLOSE_V, NT_CLOSE_B) > 0)))
       parse_issue(g + 3, sub1); break
@@ -856,12 +923,12 @@ function read_heredocs(    i) {
 function procsub(    e, body) {
   e = cap_paren(P); if (e == 0) { LEXFAIL = 1; P = SL + 1; return }
   body = substr(S, P, e - P)
-  W_raw = substr(S, P - 2, e - P + 3); W_at = P - 2; P = e + 1
+  W_raw = substr(S, P - 2, e - P + 3); P = e + 1
   W_v = ""; W_r = 0; W_u = 1; W_q = 0; W_catn = 0; W_hdn = 0; W_asg = 0
   if (wants_descent(body)) emit_nested(body, MODE)
   store_word()
 }
-function run(s,    c, c2, c3, e) {
+function run(s,    c, c2, c3) {
   S = s; SL = length(s); P = 1
   reset_cmd(); GDEPTH = 0; PH_N = 0; LAST_SEP = ""; PREV_CAT_HD = 0; LEXFAIL = 0; HD_STRIP = 0
   while (P <= SL) {
@@ -883,7 +950,7 @@ function run(s,    c, c2, c3, e) {
       if (c2 == "&") { P += 2; finish_cmd("|"); continue }
       P++; finish_cmd("|"); continue
     }
-    if (c == "(") { e = !wordstart(P); P++; finish_cmd("("); GDEPTH++; GRP_ASG[GDEPTH] = ""; GRP_CD[GDEPTH] = 0; GRP_LIST[GDEPTH] = e; continue }
+    if (c == "(") { P++; finish_cmd("("); GDEPTH++; GRP_ASG[GDEPTH] = ""; GRP_CD[GDEPTH] = 0; continue }
     if (c == ")") { P++; finish_cmd(")"); close_group(); continue }
     if (c == "<") {
       c2 = substr(S, P + 1, 1)
