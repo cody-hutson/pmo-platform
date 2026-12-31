@@ -22,7 +22,7 @@ Names used here: "the wiring step" is `setup-workspace.sh --rehome-hook-wiring`.
 | **Bump Class** | minor, provisional v7.10; shown to the operator at Stage 9 |
 | **Date Created** | 2026-12-28 (Monday, UTC) |
 | **Release Manager** | Agent-assisted (release-hub) |
-| **Status** | Plan approved, scope locked at the Collective Review on 2026-12-28 (UTC). All seven cards are built; what testing and QA find is in § Deviation Log |
+| **Status** | Plan approved, scope locked at the Collective Review on 2026-12-28 (UTC). #9793 left the release on 2026-12-31 by the operator's decision (DEV-18), and the other six cards are built; what testing and QA find is in § Deviation Log |
 | **Branch** | `release/guards-fit-a-single-organization` |
 | **PR** | one, opened as a draft before the first test arms are pushed |
 | **Milestone** | `guards-fit-a-single-organization` (milestone 472, epic #9279) |
@@ -33,16 +33,16 @@ Names used here: "the wiring step" is `setup-workspace.sh --rehome-hook-wiring`.
 
 ## Summary
 
-- **Scope.** Seven cards, 36 raw points, 41 effective, 44 different files, this plan not counted. One of them was conditional and is not taken (DEV-12), so 43 change.
-- **Order.** Commit 0, then #9934, #9931, #9929, #9791, #9793, #9794, #9979. One branch, one writer at a time, one pull request, one merge.
-- **One dependency inside the release:** #9793 before #9794.
-- **Operator gates left:** Stage 9 GO and Stage 12 Execute, asked separately. Two new decision records are separate questions at Stage 9.
+- **Scope.** Six cards, 28 raw points, 32 effective, 36 different files, this plan not counted. A seventh card, #9793, was built and tested and then withdrawn (DEV-18).
+- **Order.** Commit 0, then #9934, #9931, #9929, #9791, #9794, #9979. One branch, one writer at a time, one pull request, one merge.
+- **No dependency inside the release.** The one there was, #9793 before #9794, went with #9793.
+- **Operator gates left:** Stage 9 GO and Stage 12 Execute, asked separately. One new decision record, ADR-256, is a separate question at Stage 9.
 - **Date to hold:** #9931 on `main` before Saturday 2027-02-20. Check 86 warns from that day and fails from Monday 2027-03-22 (UTC).
 - **Live data:** nothing in this release runs on a real install before the operator runs it.
 
 ### Release Outcome Statement
 
-**AFTER** — On an install with one organization, the guards keep the hooks the operator added, read posted titles and bodies alike, do what their descriptions say about credentials, protect the names on Person records, and cost no more per write than they need to. No check asks that install for a decision it has no evidence for.
+**AFTER** — On an install with one organization, the guards keep the hooks the operator added, check a posted title as they check its body for private paths, do what their descriptions say about credentials, protect the names on Person records, and cost no more per write than they need to. No check asks that install for a decision it has no evidence for.
 
 **BEFORE** — Extending the hook wiring drops the operator's own hooks, the filing guards read posted text differently, and the write guard starts its helper programs before it knows that there is only one organization. A dated check will warn and then fail there with nothing to decide on.
 
@@ -58,34 +58,30 @@ Names used here: "the wiring step" is `setup-workspace.sh --rehome-hook-wiring`.
 | #9931 | Decide Check 86's shakedown date before it warns, and give the Stage 13 close a step for the organization-control review | M, 4 | 6 | #9985: 8159625586, 8161303243 | 8161796839 | #9999 |
 | #9929 | The write guard costs an install with one organization no more than it needs to, and records a missing workspace setting | M, 4 | 5, and 1 conditional | #9989: 8163352126, 8164776970 | 8164802638 | #10003 |
 | #9791 | The protection list also takes the names and aliases on Person records | L, 8 | 14 | #9990: 8162944946, 8164557452, 8165613682 | 8165659744 | #10004 |
-| #9793 | Both filing guards read the same kinds of posted text, and their coverage notes match | L, 8 | 13 | #9986: 8160539933, 8161559594, 8163679662 | 8163879285 | #10000 |
-| #9794 | The path-leak hook scans posted titles as well as bodies | M, 4 | 4 | #9987: 8161963639, 8163849020 | 8163893587 | #10001 |
+| #9794 | The path-leak hook scans posted titles as well as bodies | M, 4 | 5 | #9987: 8161963639, 8163849020 | 8163893587 | #10001 |
 | #9979 | The hook that watches for credentials does not cover every form | M, 4 | 4 | #9988: 8161065305, 8161768492 | 8161823137 | #10002 |
 
-**Size:** 36 raw × 1.15 (`novel`) = 41 effective, above the 15–25 band and kept whole by operator Override (2026-12-28), which covers any recount up to 55 effective. Above that it returns to the operator. No eighth card. One tracked file changed, created or removed counts as one, tests and generated pages included; a file that two cards write counts once for each.
+**Size:** 28 raw × 1.15 (`novel`) = 32 effective, above the 15–25 band and kept whole by operator Override (2026-12-28), which covers any recount up to 55 effective. Above that it returns to the operator. No eighth card. One tracked file changed, created or removed counts as one, tests and generated pages included; a file that two cards write counts once for each.
 
-**Cards with five or more files, each kept as one card by the operator:** #9934, #9793, #9929 and #9791 in the first answer of 2026-12-28, #9931 with up to six files in the second.
+**Cards with five or more files, each kept as one card:** by the operator, #9934, #9929 and #9791 in the first answer of 2026-12-28 and #9931 with up to six files in the second; #9794 with five, decided by the epic's coordinator as a consequence of the operator's answer of 2026-12-31, to be confirmed on the Stage 9 ledger.
 
 ### Dependency Graph
 
 ```
-#9793 ──► #9794                      compositional: a title is read in every form the guard admits after #9793
-
 #9934 ──► #9930                      hard, outside: every-guard-watches-every-tool waits for this release
 
 #9931 ··► #9929 ··► #9791            shared file: docs/organizations.md
-#9929 ··► #9793 ··► #9979            shared file: the generated hook page, built again after each
+#9929 ··► #9979                      shared file: the generated hook page, built again after each
 ```
 
 | Edge | Kind | Why |
 |---|---|---|
-| #9793 → #9794 | hard, compositional | #9794 adds the title to the one reader call in the path-leak guard. It has to hold for the forms #9793 adds as well, so it is built on them. One of its arms fails if they are not there |
 | #9934 → #9930 | hard, cross-milestone | #9930's body says "Depends on #9934". Nothing here waits for #9930 |
 | #9931 ··► #9929 ··► #9791 | file contention | All three edit the guide, in different sections |
-| #9929 ··► #9793 ··► #9979 | file contention | Each builds `core/rules/bypass-mode-readiness.md` again from its sources |
+| #9929 ··► #9979 | file contention | Each builds `core/rules/bypass-mode-readiness.md` again from its sources |
 
-- **Cycles:** none. The graph has one compositional edge, so no cycle is possible inside the bundle.
-- **Critical path:** #9793 → #9794, length 2. `[DEGRADED-MODE: no edge inside the bundle is typed; #9793 → #9794 is read from the bodies]` The one typed edge on the seven cards is #9934 → #9930, which points outside.
+- **Cycles:** none. The graph has no compositional edge, so no cycle is possible inside the bundle.
+- **Critical path:** none inside the bundle. The one typed edge on the six cards is #9934 → #9930, which points outside.
 - **The dotted lines are not compositional edges.** They order edits to a shared file; neither card's result needs the other's.
 
 ### File Change Matrix
@@ -150,31 +146,14 @@ core/deploy/tools/tests/test_person_keying.py  EDIT
 core/deploy/extract-roster-needles.sh  EDIT
 ```
 
-**#9793: 13 files**
+**#9794: 5 files**
 
 ```
 core/hooks/block-gh-path-leak.sh  EDIT
-core/hooks/block-scope-segregation.sh  EDIT
 core/hooks/tests/block-gh-path-leak.test.sh  EDIT
-core/hooks/tests/block-scope-segregation.test.sh  EDIT
 core/hooks/lib/hosted-body.sh  EDIT
 core/standards/gh-api-convention.md  EDIT
-core/rules/bypass-mode-readiness/block-scope-segregation.md  EDIT
-core/rules/bypass-mode-readiness.md  EDIT
 docs/module-apis.md  EDIT
-core/process-catalog/definitions/controls-register.tsv  EDIT
-core/process-catalog/views/controls-hook-rule.md  EDIT
-core/ADRs/ADR-257-filing-guard-posting-forms.md  ADD
-core/ADRs/ADR-091-scope-segregation-action-gating-hook.md  EDIT
-```
-
-**#9794: 4 files, all shared with #9793**
-
-```
-core/hooks/block-gh-path-leak.sh  EDIT
-core/hooks/tests/block-gh-path-leak.test.sh  EDIT
-core/hooks/lib/hosted-body.sh  EDIT
-core/standards/gh-api-convention.md  EDIT
 ```
 
 **#9979: 4 files**
@@ -217,23 +196,19 @@ core/ADRs/README.md  NOT EDITED
 | #9931 | 4, up to 11 | 6 | M 4 |
 | #9929 | 7, up to 9 | 5, and 1 conditional | M 4 |
 | #9791 | 6, up to 8 | 14 | L 8 |
-| #9793 | 9, up to 14 | 13 | L 8 |
-| #9794 | 4 | 4 | M 4 |
+| #9793, withdrawn | 9, up to 14 | — | — |
+| #9794 | 4 | 5 | M 4 |
 | #9979 | 4, up to 6 | 4 | M 4 |
-| **Raw** | **44 at the largest** | **36** | |
-| **Effective, × 1.15** | **51** | **41** | |
+| **Raw** | **44 at the largest** | **28** | |
+| **Effective, × 1.15** | **51** | **32** | |
 
-Three cards sit near a line: #9791 is two files from XL and #9793 three, and #9931 is one from L.
+Three cards sit near a line: #9791 is two files from XL, #9931 is one from L, and #9794 is two.
 
 ### File Contention Map
 
 | File | Cards | Same lines? | Resolution |
 |---|---|---|---|
-| `core/hooks/block-gh-path-leak.sh` | #9793, #9794 | No: the gate, then the reader call | One builder, #9793's commits first |
-| `core/hooks/tests/block-gh-path-leak.test.sh` | #9793, #9794 | New arms side by side | Same |
-| `core/hooks/lib/hosted-body.sh` | #9793, #9794 | Yes: both edit the header's coverage list | Same; #9794 completes the wording |
-| `core/standards/gh-api-convention.md` § 2.2 | #9793, #9794 | Yes: the same section | Same |
-| `core/rules/bypass-mode-readiness.md` | #9929, #9793, #9979 | Generated | Built again in each wave, never merged by hand |
+| `core/rules/bypass-mode-readiness.md` | #9929, #9979 | Generated | Built again in each wave, never merged by hand |
 | `docs/organizations.md` | #9931, #9929, #9791 | No: the review section, two sentences in step 1, then the protection sections | In wave order |
 
 **Shared at run time, not as an edit.** `core/hooks/lib/scope-guard.sh` and `core/hooks/lib/org-scan.sh` are loaded by several guards. No card edits either. The whole hook harness is read from CI all the same.
@@ -242,10 +217,9 @@ Three cards sit near a line: #9791 is two files from XL and #9793 three, and #99
 
 | Point | Cards | What has to agree |
 |---|---|---|
-| The reader call in the path-leak guard | #9793, #9794 | One call that returns body and title for every form the gate admits (CIAC-1) |
-| The statements of coverage: § 2.2, the reader's header, the hook list | #9793, #9794 | All say what the gates do (CIAC-2) |
-| The generated hook page | #9929, #9793, #9979 | It equals its sources after the last wave (CIAC-3) |
-| The organization library | #9793, #9929 | No card edits it. The scope guard's arms pass with it as it is (CIAC-4) |
+| The reader call in the path-leak guard | #9794 alone | One call that returns body and title for every form the gate admits (CIAC-1) |
+| The statements of coverage: § 2.2, the reader's header, the hook list | #9794 alone | All say what the gates do (CIAC-2) |
+| The generated hook page | #9929, #9979 | It equals its sources after the last wave (CIAC-3) |
 | The number of organizations | #9791, #9929, #9931 | Each counts one on a one-organization install, also with Person names in the list (CIAC-5) |
 | "This entry is the platform's" | #9934 alone | The step, its own closing check and the install check use one rule |
 
@@ -255,7 +229,7 @@ Three cards sit near a line: #9791 is two files from XL and #9793 three, and #99
 
 | Artifact | Flow class | Trigger | Tier |
 |---|---|---|---|
-| `hosted-body-posting-forms`, the table in `core/standards/gh-api-convention.md` § 2.2 | data-flow | The posting forms the reader handles change (#9793), and what the path-leak guard reads from each (#9794) | Tier-B, refresh of an existing artifact; graded at Stage 13 (G-CL6) |
+| `hosted-body-posting-forms`, the table in `core/standards/gh-api-convention.md` § 2.2 | data-flow | What the path-leak guard reads from each posting form changes (#9794) | Tier-B, refresh of an existing artifact; graded at Stage 13 (G-CL6) |
 
 One row covers both cards.
 
@@ -264,17 +238,17 @@ One row covers both cards.
 | Wave | Card | What lands | Why here |
 |---|---|---|---|
 | 0 | plan file | `release/releases/plans/guards-fit-a-single-organization_RELEASE_PLAN.md`, alone | Engineering Commit 0 |
-| 1 | #9934 | The suite's own home and config folder first, then the arms, then the merge, the backup, the dry run, the install check and § 3.6 | #9930 waits for it. It shares no file with the other six |
+| 1 | #9934 | The suite's own home and config folder first, then the arms, then the merge, the backup, the dry run, the install check and § 3.6 | #9930 waits for it. It shares no file with the other cards |
 | 2 | #9931 | Two commits: the gate that stands the deadline down where there is nothing to compare; then the install's own answer with the new record and ADR-167's line | It has the date. Early in the branch, it can be moved out alone if the release slips |
-| 3 | #9929 | The Cost section, then the figures, then the line for a missing setting | It needs figures from two CI runs, so it comes early. The accepted design has no early exit and edits no library, so it no longer waits for #9793 |
+| 3 | #9929 | The Cost section, then the figures, then the line for a missing setting | It needs figures from two CI runs, so it comes early. The accepted design has no early exit and edits no library |
 | 4 | #9791 | Names on Person records as a protection source | After #9929, because it makes the protection list longer |
-| 5 | #9793 | Both filing guards read the same kinds of posted text; the coverage statements; the new record and ADR-091's line | Before #9794 |
-| 6 | #9794 | The title in the path-leak guard's reader call | Same hook as wave 5, so the same builder |
+| 5 | #9793 | Built, tested and withdrawn: its parts are out of the branch again (DEV-18) | It came before #9794 |
+| 6 | #9794 | The title in the path-leak guard's reader call, reworked after #9793 left | Same hook as wave 5, so the same builder |
 | 7 | #9979 | The credential hook | It shares only the generated page |
 
 **Rules for every wave**
 
-1. Each behaviour named in a criterion gets a suite arm that is shown failing with the change taken out, before Dev Testing. The evidence goes in the wave's comment. For #9793, #9794 and #9979 the comment gives counts only.
+1. Each behaviour named in a criterion gets a suite arm that is shown failing with the change taken out, before Dev Testing. The evidence goes in the wave's comment. For #9794 and #9979 the comment gives counts only.
 2. Waves 3, 5 and 7 build the generated hook page again from its sources in the same commit. Nobody edits it by hand.
 3. Arm labels in the Verification Plan are binding. A wave that renames one changes its row in the same commit.
 4. History on the branch is merge-only. No rebase and no force push.
@@ -313,8 +287,7 @@ block 2
 |---|---|---|---|---|---|---|
 | #9934 | all 5 rows | ∅ | ∅ | unconstrained | unconstrained | ordinary Engineering spoke |
 | #9931 | all 6 rows | ∅ | ∅ | unconstrained | unconstrained | ordinary Engineering spoke |
-| #9793 | all 13 rows | ∅ | ∅ | unconstrained | unconstrained | ordinary Engineering spoke |
-| #9794 | all 4 rows | ∅ | ∅ | unconstrained | unconstrained | ordinary Engineering spoke, the one that built #9793 |
+| #9794 | all 5 rows | ∅ | ∅ | unconstrained | unconstrained | ordinary Engineering spoke |
 | #9979 | all 4 rows | ∅ | ∅ | unconstrained | unconstrained | ordinary Engineering spoke |
 | #9929 | all 6 rows | ∅ | ∅ | unconstrained | unconstrained | ordinary Engineering spoke |
 | #9791 | all 14 rows | ∅ | ∅ | unconstrained | unconstrained | ordinary Engineering spoke |
@@ -329,14 +302,14 @@ No card needs `core/governance/OPERATIONS.md`, a `CLAUDE.md` or `RELEASE_PROTOCO
 | R2 | **The wiring step removes or keeps the wrong entry.** It cannot always tell an entry the platform dropped from one the operator added | Medium · High | The step takes out only an entry the template has or that it saved on an earlier run. When in doubt it keeps the entry and names it. AC-2 and AC-5 are the arms | #9934 Stage 6 |
 | R3 | **A test touches the real home folder.** The wiring suite sets no home or config folder today | Medium · High | Isolation is the first commit of wave 1. That suite runs in CI only. Nobody runs the wiring step on a real install | #9934 Stage 6 |
 | R4 | **The clock goes quiet when it should not.** A count that cannot be read is taken as "one organization" | Low · High | Unreadable is not one. The arm OX-17 covers every count that cannot be read | #9931 Stage 6 |
-| R5 | **The end of the shakedown has to be readable from the repository** (rule W2), and an install's own answer is not | Settled | The new decision record states the exception and its limits. It stays `Proposed` until the operator accepts it. Without that, the commits that hold only this answer come out before the merge: `65f52bf9d`, then `d05f6b498`, then `2460f7182`. ADR-257 takes the number 256 in the same step, because the numbers may have no gap | #9931; operator |
-| R6 | **A filing guard stops ordinary posts.** The scope guard always blocks a high-confidence match, so a wider gate has a wider cost | Medium · Medium | A clean arm beside every planted one, in the same shape | #9793 Stage 6 |
+| R5 | **The end of the shakedown has to be readable from the repository** (rule W2), and an install's own answer is not | Settled | The new decision record states the exception and its limits. It stays `Proposed` until the operator accepts it. Without that, the commits that hold only this answer come out before the merge: `65f52bf9d`, then `d05f6b498`, then `2460f7182`. It is the last number in use, so no gap is left | #9931; operator |
+| R6 | **The path-leak guard gives notice of ordinary posts** now that it reads titles too | Medium · Low | A clean arm beside every planted one, in the same shape | #9794 Stage 6 |
 | R7 | **The credential hook refuses harmless work at once.** It has no warn setting | Medium · Medium | A harmless form beside each new refusal, and today's harmless arms kept unchanged | #9979 Stage 6 |
 | R8 | Fell away. No early exit is built, because the unchanged write guard already meets the limit | — | — | #9929 |
 | R9 | Settled. The line for a missing setting goes into the guard's error log, so no arm of criterion 2 has to change for criterion 3 | — | — | #9929 |
 | R10 | **An ordinary word enters the protection list** as a one-word person name, and the commit hook blocks clean work | Medium · Medium | The five-character floor, the exemption file, and a stop: the list is not written until the operator has read each one-word name. An agent never answers that stop | #9791 Stage 6; operator |
 | R11 | **Detail about an open gap becomes public** through an arm name, a commit message or a comment. A pushed branch is public before the fix is on `main` | Medium · High | Neutral arm labels, counts only, detail through the hub. Every public text is read against `SECURITY.md` before it is posted | Every spoke; hub |
-| R12 | **A card reaches XL.** #9791 has 14 files and #9793 has 13; 16 is XL | Low · Medium | A file outside the settled list stops the wave and goes to the hub | Hub |
+| R12 | **A card reaches XL.** #9791 has 14 files; 16 is XL | Low · Medium | A file outside the settled list stops the wave and goes to the hub | Hub |
 | R13 | **`main` moves under us.** `deploy.sh` and the gate-efficacy standard are changed by many releases | High · Low | Merge `origin/main` before Stage 7 and before Stage 12. Re-anchor the process catalog's citations at Stage 12 | Hub |
 | R14 | **CI reaches a time limit.** Waves 3 and 5 to 7 add arms to the macOS hook harness, whose job stops at 110 minutes | Low · Medium | Read the harness job's duration on the release pull request against `main`. A longer run is a cause to find, never a limit to raise | Hub |
 | R15 | **CI cannot grade the write guard's limit.** Readings on a shared runner move too much | Medium · Low | The rule of two runs in § Verification Plan. If it is missed, CI prints the figures, a person's machine grades them, and one follow-up card takes the rest | #9929 Stage 6; hub |
@@ -344,7 +317,7 @@ No card needs `core/governance/OPERATIONS.md`, a `CLAUDE.md` or `RELEASE_PROTOCO
 
 ## Delivery Strategy
 
-- **Branch:** `release/guards-fit-a-single-organization`, one for all seven cards. **Pull request:** one, closing the seven cards from its Issue References block.
+- **Branch:** `release/guards-fit-a-single-organization`, one for all cards. **Pull request:** one, closing the six cards from its Issue References block.
 - **Concurrency:** one writer at a time, in wave order.
 - **Merges:** `origin/main` is merged in before Stage 7 and again before Stage 12, with the Process-catalog citation gate read after the second one. The release merges only on the coordinating session's go, one release at a time.
 - **Stage 12:** the merge, then every push-triggered required check is read on the merge commit, then the version claim.
@@ -358,7 +331,7 @@ No card needs `core/governance/OPERATIONS.md`, a `CLAUDE.md` or `RELEASE_PROTOCO
 |---|---|---|---|---|---|---|
 | #9934 | Yes | Yes | Yes | Yes | Yes | release-wide |
 | #9931 | Yes | Yes | Yes | Yes | Yes | release-wide |
-| #9793 | Yes | Yes | Yes | Yes | Yes | release-wide |
+| #9793 | Yes | Yes | Yes | Yes, FAIL | Withdrawn | — |
 | #9794 | Yes | Yes | Yes | Yes | Yes | release-wide |
 | #9979 | Yes | Yes | Yes | Yes | Yes | release-wide |
 | #9929 | Yes | Yes | Yes | Yes | Yes | release-wide |
@@ -373,7 +346,7 @@ No card needs `core/governance/OPERATIONS.md`, a `CLAUDE.md` or `RELEASE_PROTOCO
 
 **Criterion baseline.** 22 criteria. Every one reads word for word as it did at the plan gate.
 
-`ac_baseline: { #9934: 5, #9931: 3, #9793: 4, #9794: 3, #9979: 2, #9929: 3, #9791: 2, read_at: 4aeba01a86a50e8c1b432470ffabcad7674cba91 }`
+`ac_baseline: { #9934: 5, #9931: 3, #9794: 3, #9979: 2, #9929: 3, #9791: 2, read_at: 4aeba01a86a50e8c1b432470ffabcad7674cba91 }`
 
 ### Per-Issue Verification
 
@@ -387,10 +360,6 @@ No card needs `core/governance/OPERATIONS.md`, a `CLAUDE.md` or `RELEASE_PROTOCO
 | #9931 | AC-1 | `grep -c -F "OX-16" core/deploy/deploy.sh` at least 1 | Self-test arm: one organization, at both dates, neither warns nor fails |
 | #9931 | AC-2 | `grep -c -F "OX-17" core/deploy/deploy.sh` at least 1 | Self-test arm: two organizations and no decision, it warns and then fails; also every count that cannot be read |
 | #9931 | AC-3 | `grep -c -F "Reviewing what they found" release/references/pipeline/stage-13-close.md` at least 1 [READER-GRADED — the step says what to record when there is nothing to review] | Phase A13.5 names the review and says what the operator's note holds when there is nothing to review |
-| #9793 | AC-1 | `grep -h -F -e "[family-1:planted]" -e "[family-2:planted]" -e "[family-3:planted]" core/hooks/tests/block-gh-path-leak.test.sh core/hooks/tests/block-scope-segregation.test.sh` at least 6 | Three families in each of the two suites. The count is over both files, so the wave comment gives it for each. The hub maps the numbers to the statement |
-| #9793 | AC-2 | `grep -h -F -e "[family-1:clean]" -e "[family-2:clean]" -e "[family-3:clean]" core/hooks/tests/block-gh-path-leak.test.sh core/hooks/tests/block-scope-segregation.test.sh` at least 6 | The same arms with nothing planted read clean |
-| #9793 | AC-3 | [READER-GRADED — § 2.2, the reader's header and the two gates state the same coverage for each guard] | The three agree |
-| #9793 | AC-4 | `grep -h -F "[held-item-" core/hooks/tests/block-gh-path-leak.test.sh core/hooks/tests/block-scope-segregation.test.sh` at least 2 [READER-GRADED — every held item is read by both guards, or stated as a limit that the operator accepts at Stage 9; N from the hub] | The public record gives the count only. One held item is read by one of the two guards; the rest is that limit, and #9930 owns it |
 | #9794 | AC-1 | `grep -c -F "[title:planted]" core/hooks/tests/block-gh-path-leak.test.sh` at least 1 | A planted path in a title is reported |
 | #9794 | AC-2 | `grep -c -F "[title:clean]" core/hooks/tests/block-gh-path-leak.test.sh` at least 1 | A clean title reads clean |
 | #9794 | AC-3 | [READER-GRADED — § 2.2 names the title among the fields that the path-leak guard scans] | Named |
@@ -421,8 +390,8 @@ No card needs `core/governance/OPERATIONS.md`, a `CLAUDE.md` or `RELEASE_PROTOCO
 | #9934 | `core/deploy/tests/test_rehome_hook_wiring.sh` | No, and it has no script-allowlist row and gets none | CI only |
 | #9934 | `core/deploy/tests/test_validate_install.sh` | Yes: each arm sets `HOME` to its own sandbox | Local run allowed |
 | #9931 | `core/deploy/deploy.sh --self-test`, group OX | Yes, by its own header | Local run allowed. Never `--check` as evidence: it reads the live workspace |
-| #9793, #9794 | `core/hooks/tests/block-scope-segregation.test.sh` | Yes | Local run allowed |
-| #9793, #9794 | `core/hooks/tests/block-gh-path-leak.test.sh`, `core/hooks/tests/ghsa-xxjm-long-input-matchers.test.sh` | No: the caller's `HOME` passes through | Locally only with `HOME` set to a new `mktemp -d` folder in the same command |
+| #9794 | `core/hooks/tests/block-scope-segregation.test.sh`, because its guard loads the same reader | Yes | Local run allowed |
+| #9794 | `core/hooks/tests/block-gh-path-leak.test.sh`, `core/hooks/tests/ghsa-xxjm-long-input-matchers.test.sh` | No: the caller's `HOME` passes through | Locally only with `HOME` set to a new `mktemp -d` folder in the same command |
 | #9979 | `core/hooks/tests/block-credential-reads.test.sh` | No | As the row above |
 | #9929 | `core/hooks/tests/block-org-write-guard.test.sh` | Yes | Local run allowed. Cost figures name the host and its load |
 | #9791 | `core/deploy/tests/test_generate_protection_needles.py` | Yes | Local run allowed |
@@ -436,10 +405,10 @@ No row of this plan runs the whole of `deploy.sh --check`, and no public record 
 
 ## Cross-Issue Acceptance Criteria
 
-- [ ] **CIAC-1 (#9793 × #9794 on `core/hooks/block-gh-path-leak.sh`):** a planted title is read in every form the guard admits after #9793, and not only in the forms it admitted before. *Method:* `grep -c -F "[title:every-form]" core/hooks/tests/block-gh-path-leak.test.sh` at least 1. *Graded at Stage 9 QC3.5 on the merged PR.*
-- [ ] **CIAC-2 (#9793 × #9794 on the coverage statements):** the hook list in `docs/module-apis.md` no longer says that the path-leak guard reads bodies only, so it agrees with § 2.2 and the reader's header. *Method:* `grep -c -F "in gh issue and pull-request bodies" docs/module-apis.md` expect 0. *Graded at Stage 9 QC3.5 on the merged PR.* control: `grep -c -F "block-gh-path-leak.sh" docs/module-apis.md` → 1
-- [ ] **CIAC-3 (#9793 × #9979 × #9929 on `core/rules/bypass-mode-readiness.md`):** after the last of the three waves, the generated page equals what its sources give. *Method:* declared, verification deferred to Check 38 in `.github/workflows/deploy-check-ci.yml`, which reads the source page of each card: `core/rules/bypass-mode-readiness/block-scope-segregation.md` for #9793, `core/rules/bypass-mode-readiness/block-credential-reads.md` for #9979 and `core/rules/bypass-mode-readiness/block-org-write-guard.md` for #9929. *Graded at Stage 9 QC3.5 on the merged PR.*
-- [ ] **CIAC-4 (#9793 × #9929 on `core/hooks/lib/org-scan.sh`):** the scope guard's new arms still pass with the library as #9929 leaves it. *Method:* declared, verification deferred to the job `Hook test harness (macOS)` on the release pull request's last commit, which runs `core/hooks/tests/block-scope-segregation.test.sh` for #9793 and `core/hooks/tests/block-org-write-guard.test.sh` for #9929. *Graded at Stage 9 QC3.5 on the merged PR.*
+- [ ] **CIAC-1 (#9794 on `core/hooks/block-gh-path-leak.sh`):** a planted title is read in every form the guard admits. *Method:* `grep -c -F "[title:every-form]" core/hooks/tests/block-gh-path-leak.test.sh` at least 1. *Graded at Stage 9 QC3.5 on the merged PR.*
+- [ ] **CIAC-2 (#9794 on the coverage statements):** the hook list in `docs/module-apis.md` no longer says that the path-leak guard reads bodies only, so it agrees with § 2.2 and the reader's header. *Method:* `grep -c -F "in gh issue and pull-request bodies" docs/module-apis.md` expect 0. *Graded at Stage 9 QC3.5 on the merged PR.* control: `grep -c -F "block-gh-path-leak.sh" docs/module-apis.md` → 1
+- [ ] **CIAC-3 (#9979 × #9929 on `core/rules/bypass-mode-readiness.md`):** after the last wave, the generated page equals what its sources give. *Method:* declared, verification deferred to Check 38 in `.github/workflows/deploy-check-ci.yml`, which reads the source page of each card: `core/rules/bypass-mode-readiness/block-credential-reads.md` for #9979 and `core/rules/bypass-mode-readiness/block-org-write-guard.md` for #9929. *Graded at Stage 9 QC3.5 on the merged PR.*
+- **CIAC-4** went with #9793 (DEV-18). It asked that #9793's new arms pass with a library that no card edits.
 - [ ] **CIAC-5 (#9791 × #9929 × #9931 on the number of organizations):** a Person name adds no organization to the protection list that no Organization record backs, so an install with one organization still counts one, in the write guard and in the sweep. *Method:* `grep -c -F "[person-names:no-new-organization]" core/deploy/tests/test_generate_protection_needles.py` at least 1. *Graded at Stage 9 QC3.5 on the merged PR.*
 
 CIAC-1 and CIAC-5 read 0 at the pin, and CIAC-2 reads 1, so all three fail today, as they should. The probes grade that an arm exists; the suites' own CI runs grade what it does.
@@ -500,16 +469,15 @@ No other file carries it.
 
 | ID | Determination | Basis | Reversibility · confidence |
 |---|---|---|---|
-| D-C Topology | SINGLE: one release branch, one pull request | The milestone's own constraint; four files are shared by #9793 and #9794 | CHEAP · HIGH |
+| D-C Topology | SINGLE: one release branch, one pull request | The milestone's own constraint; the cards share few files | CHEAP · HIGH |
 | D-Concurrency Posture | P0, fully serial | The default. The generated page is rebuilt in three waves, and two cards edit the same lines | CHEAP · HIGH |
-| D-Exception path (#9979, #9793) | Every held item is refused or read by default. An exception is recorded at Stage 7 by count only and goes on the Stage 9 ledger | Comment 8158692463 | CHEAP · HIGH |
+| D-Exception path (#9979; #9793 until it left) | Every held item is refused or read by default. An exception is recorded at Stage 7 by count only and goes on the Stage 9 ledger | Comment 8158692463 | CHEAP · HIGH |
 
 ### Decision records
 
 | Card | Record | What happens |
 |---|---|---|
 | #9931 | New: an install's answer to its own shakedown stays on the install. It supersedes ADR-167 in part, and ADR-167 gets one frontmatter line in the same commit | Stays `Proposed`. The operator is asked at Stage 9, apart from the GO |
-| #9793 | New: the posting forms the filing guards read. It widens ADR-091's scope sentence, and ADR-091 gets one frontmatter line in the same commit | The same |
 | #9934, #9929, #9791, #9794, #9979 | None | Their designs keep to the accepted records |
 
 No accepted record gets a decision edit. The next free number is 256 at the pin (`renumber-adr.py --detect`: anchor 255). It is read again when each record is written and again at Stage 12. No record is registered in `core/ADRs/README.md`, which is curated and not an index.
@@ -536,10 +504,10 @@ The Commit 0 comment on #9998 records the re-verify: the tag read, the next free
 
 | When | How | Tier |
 |---|---|---|
-| Before the merge | Revert the card's commits on the branch. #9794 comes out before #9793. Later waves are tested again | CHEAP |
+| Before the merge | Revert the card's commits on the branch. Later waves are tested again | CHEAP |
 | After the merge | A revert pull request, a deploy and a hook refresh. The version tag stays and the rollback is recorded | MODERATE |
-| The operator declines a new decision record at Stage 9 | The record, its line on the older record and the code that rests on it come out before the merge: for #9931 the three commits that R5 names, and ADR-257 takes the number 256 in the same step; for #9793 two files, the early exit, and the forms that the older record does not cover. The second is an edit of its own, not a revert, and is tested again | CHEAP |
-| One card is wrong after the merge | #9934, #9931, #9929, #9979 and #9791 can each be reverted alone; the generated page is built again for #9929 and #9979. For #9931 and for #9791 one line of `docs/organizations.md` each is edited by hand; with #9931 the gap that ADR-256 leaves in the numbers is closed in the same step. #9793 and #9794 go together | MODERATE |
+| The operator declines a new decision record at Stage 9 | The record, its line on the older record and the code that rests on it come out before the merge: for #9931 the three commits that R5 names | CHEAP |
+| One card is wrong after the merge | #9934, #9931, #9929, #9979, #9794 and #9791 can each be reverted alone; the generated page is built again for #9929 and #9979. For #9931 and for #9791 one line of `docs/organizations.md` each is edited by hand | MODERATE |
 | After an operator ran the new wiring step | Put back the copy the step named | CHEAP |
 | After an operator built the longer protection list | Build it again with the older generator, then delete the lines of those names from the `neutral` block by hand. Until then they go on blocking. The list is the operator's own file, never in the repository | CHEAP |
 | #9931 is reverted after 2027-02-20 | The old clock returns and warns at once, and fails from 2027-03-22. Fix forward instead | EXPENSIVE to leave reverted |
@@ -550,7 +518,7 @@ Confidence in the code rollback is HIGH: one merge commit, no data migration.
 
 | Surface | Step after the merge | Who |
 |---|---|---|
-| The four changed guards and their libraries (#9793, #9794, #9979, #9929) | Refresh the installed hooks, then read the drift check | Operator, at Stage 12 |
+| The three changed guards and the shared reader (#9794, #9979, #9929) | Refresh the installed hooks, then read the drift check | Operator, at Stage 12 |
 | The hook wiring (#9934) | Only on an install that uses the user-level list: preview, read the names it says it keeps, then run it | Operator |
 | The protection list (#9791) | Build it again from the preview, by the operator's steps in comment 8165613682. Check 84 reads red until that is done, if Person records change what the list must hold | Operator |
 | The skill `ppm-agent` (#9791) | `core/deploy/deploy.sh --deploy ppm-agent`. One text of its clarification-queue template changed | Stage 12 |
@@ -565,8 +533,7 @@ No schema migration and no new scheduled task. One skill deploy: `ppm-agent`.
 
 | Surface | Cards | Rule |
 |---|---|---|
-| `core/rules/bypass-mode-readiness.md` | #9929, #9793, #9979 | Built from the pages under `core/rules/bypass-mode-readiness/`; edit those |
-| Controls register and one view | #9793 | Edit the `.tsv`, then build the view |
+| `core/rules/bypass-mode-readiness.md` | #9929, #9979 | Built from the pages under `core/rules/bypass-mode-readiness/`; edit those |
 | Gate-coverage register in `gate-efficacy-standard.md` | #9931 | Check 86's row in the coverage table and its row in the flip-decision table move together |
 | Mirror pairs, script allowlist, manifests | none | No member of any of them changes |
 | Package hashes | #9791 | `ppm-agent`, built with `build-skill-packages.sh ppm-agent`, never by hand |
@@ -592,12 +559,13 @@ No schema migration and no new scheduled task. One skill deploy: `ppm-agent`.
 | DEV-15 | 7 | The one pass for wording and gaps in tests that DEV-13 names: `8999712b6` (#9791), `65f52bf9d` and `4d5e5d1ba` (#9931). `65f52bf9d` holds one sentence of ADR-256 and nothing else, so it can come out alone (R5) | Hub, comment 8234447641 on #10011; records 8238559971 on #10011 and 8238560715 on #10006 |
 | DEV-16 | 7 | The first test round of the last three cards led to repairs, all in the cards' own files. #9979: `f058c3651`. #9793: `ea60a901f`, `a2da7a89a`, `54d7b8f75`, `dddd92c78`. #9794: `89c4842ba`, `fff982f78`. One finding was a Blocker: the scope guard could let a call that posts text leave early. It now does so only when the call's own words show that it posts none. A few calls that post nothing are judged because of that; none of them is a command that the platform's own pages teach. No criterion, file or point changes | Hub, comments 8238621852 on #10009, 8238839600 on #10007 and 8238840131 on #10008; named to the operator at Stage 9 |
 | DEV-17 | 7 | The last test round, at `48a100b43`: six cards passed. For #9793 the finding of DEV-16 was not closed for every way of writing a command. The scope guard now lets a call that posts no text leave early only when the whole command is made of a short closed list of plain pieces, and when it counts exactly the calls that were judged harmless: `8062430ae`, `c45514b8b`, `895037bb0`, and `ff8e91d01` for the text of ADR-257 alone. More calls that post nothing are judged because of that. None of them is a command that the platform's own pages teach, and one arm now reads all of those. The same pass holds small corrections of text and missing arms: `bc5cc69cf` and `0de9797b3` (#9931), `d22384f01` (#9979), `6d0003a91` (#9934), `2990d24da` (#9794), `61dff3a1d` (#9791). This plan is corrected where the testers found a sentence that was not exact. No criterion, file or point changes | Hub, comments 8241952505 on #10007, 8241953007 on #10008, 8241953682 on #10006, 8241954084 on #10011, 8241954512 on #10009, 8241954941 on #10010 and 8241869951 on #10005; record 8244459332 on #10007; named to the operator at Stage 9 |
+| DEV-18 | 7 | **#9793 leaves the release.** Its third test still ended with an open Blocker (comment 8245542714 on #10007), and no further repair was planned here. The operator was given the facts and chose "Take #9793 out". Everything that only this card brought is out of the branch again, ADR-257 with its line on ADR-091 included; its commits stay in the branch's history for a later release. #9794 stays: it keeps two corrections of the shared reader that its title reading needs, its arms cover the forms that the guard admits on `main`, and it takes over the one line in `docs/module-apis.md`. Commits: `d71bd982d`, `b79caa850`, `5bf45f8a5`, `c3da95c70`. Reverted in the opposite order, these four give the earlier work back. #9794 is tested again by someone who built nothing of it. DEV-5, and what DEV-14, DEV-16 and DEV-17 say about #9793, no longer apply to what ships. 28 raw points, 32 effective | Operator, 2026-12-31; record 8245838468 on #10007 |
 
 ## Change Description
 
 ### Outcome
 
-The platform's guards now fit an install with one organization. The wiring step keeps the hooks the operator added to the same list. Both filing guards read titles and bodies in one list of gh commands. The credential hook refuses more credential files. The protection list also takes the names on Person records. The write guard stays under its cost limit and leaves a line when one of its settings names a folder that is not there. Check 86 no longer asks such an install for a decision when it has nothing to decide on.
+The platform's guards now fit an install with one organization. The wiring step keeps the hooks the operator added to the same list. The path-leak guard reads posted titles as well as bodies. The credential hook refuses more credential files. The protection list also takes the names on Person records. The write guard stays under its cost limit and leaves a line when one of its settings names a folder that is not there. Check 86 no longer asks such an install for a decision when it has nothing to decide on.
 
 ### Issues resolved
 
@@ -607,18 +575,17 @@ The platform's guards now fit an install with one organization. The wiring step 
 | #9931 | With one organization, Check 86 neither warns nor fails after its dates. The Stage 13 close gets a step for the review of what the organization controls found | Built |
 | #9929 | One file write with one organization costs 0.91 times one resolver call on the build machine; it was 1.37 to 1.47, and the limit is 1.25. A workspace setting that names a folder that is not there leaves a line in the log, as a rule once a day | Built |
 | #9791 | The names and aliases on Person records go on the protection list. The operator answers two kinds of name before the list is written: a one-word name, and a part of the operator's own name | Built |
-| #9793 | Both filing guards read one list of gh commands, and the standard, the reader and the guards name the same list. A call that posts no text is not judged when the whole command is written plainly | Built |
+| #9793 | Not in this release. Withdrawn by the operator's decision after testing, planned for a later release | Withdrawn |
 | #9794 | The path-leak guard reads titles as well as bodies. Its log holds a digest and no longer the text it matched | Built |
 | #9979 | The credential hook refuses more of the files that hold credentials, whatever the case of the letters. A template beside a name that is written out whole still opens | Built |
 
 ### Key decisions
 
-- **Release class `novel`, one branch, one pull request, one writer at a time.** The operator kept the seven cards together above the usual size.
+- **Release class `novel`, one branch, one pull request, one writer at a time.** The operator kept the cards together above the usual size, and took #9793 out after testing.
 - **Version bump minor.** The number binds when the version is claimed at Stage 12.
 - **An install answers for itself (#9931, ADR-256).** What an install decides about Check 86 stays in a settings file on that install. Nothing about it goes to a public page. The record is `Proposed`, and the operator is asked about it separately at Stage 9.
-- **One list of posting forms (#9793, ADR-257).** Both guards read the same forms. A label or milestone change is not judged when a plainly written command shows that it posts no text. The record is `Proposed`, and the operator is asked about it separately at Stage 9.
 - **The write guard does the same work with fewer programs (#9929).** It gets no early exit.
-- **Two limits need the operator's acceptance at Stage 9.** One item held for #9793 is read by one of the two filing guards (AC-4). One form held for #9979 is covered in part (AC-1). The public record gives the count only.
+- **One limit needs the operator's acceptance at Stage 9.** One form held for #9979 is covered in part (AC-1). The public record gives the count only.
 - **Known limit of the write guard (#9929).** A very long write is checked slowly, about half a second for 1 MB on the build machine. Nothing grades it, and what it took before this release was not measured.
 
 ### Reversibility
@@ -630,7 +597,7 @@ The platform's guards now fit an install with one organization. The wiring step 
 - **Operator, after the merge:** refresh the installed hooks, and build the protection list again from its preview. Check 84 reads red until the list is built, if Person records change what the list must hold. Until then the old list stays in use.
 - **Operator, only with a hook list at the user level:** preview the wiring step, read the names it says it keeps, then run it.
 - **The skill `ppm-agent`** is deployed again, because one of its templates changed.
-- **Filing guards:** both stay at `warn` as shipped, and more calls are judged than before. The path-leak guard needs no trackers, so any install can see more of its notices. The scope guard judges only where trackers are set up. There it refuses private content bound for a public tracker in `warn` too, as before, and now for the added commands as well.
+- **Path-leak guard:** it stays at `warn` as shipped and reads titles now, so any install can see more of its notices. The scope guard itself is unchanged; the reader that both load reads two ordinary ways of writing a command more exactly.
 - **Check 86:** an install can now answer it in a settings file of its own, and the answer stays there (#9931).
 - **Credential hook:** it has no `warn` setting. A few harmless files with a credential file's name are refused as well.
 - **CI:** more arms run in the macOS hook harness. It took 27 minutes at `4d5e5d1ba` and 25 at `48a100b43`, against a limit of 110.
@@ -641,7 +608,7 @@ The platform's guards now fit an install with one organization. The wiring step 
 - Milestone: `guards-fit-a-single-organization` (milestone 472), epic #9279
 - Designs: § Scope names the comments of each card
 - Build records: the closing comments on #9998, #9999, #10003, #10004, #10000, #10001 and #10002
-- Test records: #10005 to #10011. QA records: #10012 to #10018
+- Test records: #10005, #10006 and #10008 to #10011; #10007 is the withdrawn card's. QA records: #10012, #10013 and #10015 to #10018
 - User-facing release notes: written at Stage 13 under `release/releases/notes/`
 
 ## Verification Evidence
@@ -654,8 +621,7 @@ What each card's new tests showed without its code and with it. The last test ro
 | #9931 | Self-test arms OX-16 and OX-17 are new with the code | The self-test passes on Linux in CI | #9999, #10006 |
 | #9929 | 1.37 to 1.47 resolver calls by the clock, limit 1.25 | 0.91 on the build machine; 912 of 912 arms pass in CI on macOS and Linux | #10003, #10010 |
 | #9791 | Build machine: 13 of 132 generator checks, 2 of 44 disposal checks and 2 of 33 keying checks fail | None fails | #10004, #10011 |
-| #9793 | Build machine: 56 of 93 new hook runs fail | CI at `4d5e5d1ba`: 374 of 374 and 128 of 128 pass on macOS and Linux. At `48a100b43`, after the repairs of DEV-16: 429 of 429 and 132 of 132 on both. After the repair of DEV-17: 567 of 567 and 133 of 133 on the build machine | #10000, #10007 |
-| #9794 | Build machine: 27 of 47 new hook runs fail | As the row above, the second suite | #10001, #10008 |
+| #9794 | Build machine, before the rework of DEV-18: 27 of 47 new hook runs fail | After it: 94 of 94 on the build machine; the scope guard's suite, which uses the same reader, 310 of 310 | #10001, #10008 |
 | #9979 | Build machine: 63 of 150 hook runs fail | CI at `4d5e5d1ba`: 150 of 150 on macOS and Linux. At `48a100b43`, after the repairs of DEV-16: 162 of 162 on both. With one more arm (DEV-17): 163 of 163 on the build machine | #10002, #10009 |
 
 ## Deployment Execution Log
@@ -664,4 +630,4 @@ Filled at Stage 12.
 
 ## Issue References
 
-References #9934, #9931, #9929, #9791, #9793, #9794, #9979. Epic: #9279. Waits for this release: #9930.
+References #9934, #9931, #9929, #9791, #9794, #9979. Withdrawn: #9793. Epic: #9279. Waits for this release: #9930.
