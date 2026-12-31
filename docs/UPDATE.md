@@ -110,7 +110,7 @@ A full `./update.sh` performs, in order: an operator-instance backup · a create
 
 **`core/deploy/deploy.sh --deploy` cannot refresh a composition surface.** It reads three change sets — skills, packages, and harness artifacts — and never sources the composition-surface manifest, so it exits 0 reporting that there is nothing to deploy while leaving a stale allowlist exactly as it was. If a document, issue, or runbook tells you to run `deploy.sh --deploy` to refresh an allowlist or other composition surface, that instruction is wrong; use `./update.sh --surfaces-only` (targeted) or a full `./update.sh` instead.
 
-### 3.6 Re-home the PreToolUse hook wiring (one-time, operator-executed)
+### 3.6 Re-home the PreToolUse hook wiring (operator-executed)
 
 **`update.sh` does not do this for you, and neither does any other flow. If you never run it, the security hooks do not load for repo- or worktree-rooted sessions — or for the subagents those sessions spawn.**
 
