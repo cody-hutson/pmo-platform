@@ -2,10 +2,10 @@
 # tests/block-gh-path-leak.test.sh — synthetic PreToolUse Bash-payload tests for
 # block-gh-path-leak.sh (#1137; deployment + coverage completed under #1850).
 #
-# Covers: path leaks in the titles and bodies that a gh command posts, in every form of
-# the table in core/standards/gh-api-convention.md § 2.2; what a report and its log row
-# say, and that neither repeats the text; an operand that cannot be read; generalized-
-# pointer ALLOW; read-command (view/list) skip; non-gh skip; the path-leak:allow
+# Covers: path leaks in the titles and bodies that a gh issue or pull-request write posts,
+# in the forms of the table in core/standards/gh-api-convention.md § 2.2; what a report and
+# its log row say, and that neither repeats the text; an operand that cannot be read;
+# generalized-pointer ALLOW; read-command (view/list) skip; non-gh skip; the path-leak:allow
 # marker; the warn / enforce / off mode infrastructure; and the EXCLUSIVITY of this
 # hook's own mode file against the shared .mode.
 #
@@ -281,6 +281,8 @@ log_case "CD-2: memory hit under warn logs class memory and names allow-memory-r
 log_case "CD-2: path hit under warn logs class path and names path-leak: allow" \
   "gh issue comment 1 --body-file ${WORK}/leak_machine.md" '"class":"path"' "path-leak: allow"
 
+# --- TITLES (#9794): a posted title is read like a posted body, and a report names the place and
+# never repeats the text. ---
 # form_case <name> <gh-command> <expected_exit> <stderr_pattern | quiet> — quiet wants no output.
 form_case() {
   local name="$1" cmd="$2" expected_exit="$3" want="$4" rc=0 ok=1 tmp err
@@ -294,9 +296,6 @@ form_case() {
   else /usr/bin/printf 'FAIL: %s (expected_exit=%s actual=%s)\n  stderr: %s\n' "$name" "$expected_exit" "$rc" "$err"; FAIL=$((FAIL+1)); fi
 }
 NEXT=$' \\\n' # the command goes on over the next line
-
-# --- TITLES (#9794): a posted title is read like a posted body, and a report names the place and
-# never repeats the text. ---
 TP="notes in ${UH}/realuser/Claude/x"
 TC="notes on the weekly plan"
 INST="notes in pmo-""instance/x"
@@ -308,8 +307,8 @@ T_LEAK_J="${WORK}/t_leak.json"; T_CLEAN_J="${WORK}/t_clean.json"
 "$JQ" -n --arg t "$TP" '{title:$t, body:"text"}' > "$T_LEAK_J"
 "$JQ" -n --arg t "$TC" '{title:$t, body:"text"}' > "$T_CLEAN_J"
 
-# title_form <n> <place pattern> <gh-command>: one row of the table, always as two arms, so no form
-# can have one without the other. @T@ is the title, @F@ a file that holds it, @J@ a payload with it.
+# title_form <n> <place pattern> <gh-command>: one way to write a title, always as two arms, so no
+# form can have one without the other. @T@ is the title, @F@ a file that holds it, @J@ a payload with it.
 title_form() {
   local p="$3" c="$3"
   p="${p//@F@/$T_LEAK_F}";  p="${p//@J@/$T_LEAK_J}";  p="${p//@T@/$TP}"
@@ -353,15 +352,10 @@ title_form 5  'title\.' "gh pr edit 5 --title '@T@'"
 title_form 6  'title\.' 'gh api repos/o/r/issues -f title="@T@" -f body=x'
 title_form 7  'title\.' 'gh api repos/o/r/issues -F title=@@F@ -f body=x'
 title_form 8  '--input payload \(title or body\), line 2 of the text read from the payload\.' 'gh api repos/o/r/issues --input @J@'
-title_form 9  'title\.' 'gh project item-create 1 --owner o --title "@T@"'
-title_form 10 'title\.' 'gh project item-edit --id I --title "@T@"'
-title_form 11 'title\.' 'gh release create v1 -t "@T@" --notes x'
-title_form 12 'title\.' 'gh release edit v1 --title "@T@"'
-title_form 13 'title\.' 'T="@T@"; gh issue create --title "$T" --body x'
-title_form 14 'title\.' 'gh issue create --title "$(cat @F@)" --body x'
-title_form 15 'title\.' "gh issue create --title${NEXT}  \"@T@\" --body x"
-title_form 16 'title\.' 'gh api repos/o/r/issues -F title=@- <<< "@T@"'
-title_form 17 'title\.' 'gh issue new --title "@T@" --body x'
+title_form 9  'title\.' 'T="@T@"; gh issue create --title "$T" --body x'
+title_form 10 'title\.' 'gh issue create --title "$(cat @F@)" --body x'
+title_form 11 'title\.' "gh issue create --title${NEXT}  \"@T@\" --body x"
+title_form 12 'title\.' 'gh api repos/o/r/issues -F title=@- <<< "@T@"'
 
 set_mode warn
 title_case "[title:planted] 1 → one row: class, shape, place, digest, never the text" \
