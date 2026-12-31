@@ -438,11 +438,14 @@ title_case "[title:alone] 6 → a marker in the body does not excuse the title" 
   "gh issue create --title \"${MEMLINE}\" --body-file ${WORK}/mem_over.md" 2 "operator auto-memory entry reference.*Where: title\\."
 
 # own_hooks <dir>: the guard in a folder of its own, in enforce, for an arm that reads or breaks a
-# log. The log files beside the guard stay as they are.
+# log. The log files beside the guard stay as they are. The shared path script is taken from where
+# the guard looks for it: beside the guard in a deployed layout, else from the tools folder.
 own_hooks() {
+  local script="${HOOK_DIR}/path-leak-patterns.sh"
+  [ -f "$script" ] || script="${HOOK_DIR}/../deploy/tools/path-leak-patterns.sh"
   /bin/mkdir -p "$1/lib"
-  /bin/cp "$HOOK" "${HOOK_DIR}/../deploy/tools/path-leak-patterns.sh" "$1/"
-  /bin/cp "${HOOK_DIR}"/lib/* "$1/lib/"
+  /bin/cp "$HOOK" "$script" "$1/"
+  /bin/cp "${HOOK_DIR}"/lib/*.sh "$1/lib/"
   /usr/bin/printf 'enforce' > "$1/.gh-path-leak-mode"
 }
 # own_case <dir> <title_case arguments>: title_case with the guard in <dir>, whose block log gives
