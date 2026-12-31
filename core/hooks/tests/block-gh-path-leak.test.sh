@@ -346,7 +346,7 @@ title_case() {
 set_mode enforce
 title_form 1  'title\.' 'gh issue create --title "@T@" --body x'
 title_form 2  'title\.' 'gh pr create --title="@T@" --body x'
-title_form 3  'title\.' 'gh pr create -dt "@T@" --body x'
+title_form 3  'title\.' 'gh api repos/o/r/issues --raw-field title="@T@" -f body=x'
 title_form 4  'title\.' 'gh issue edit 5 -t "@T@"'
 title_form 5  'title\.' "gh pr edit 5 --title '@T@'"
 title_form 6  'title\.' 'gh api repos/o/r/issues -f title="@T@" -f body=x'
@@ -356,6 +356,25 @@ title_form 9  'title\.' 'T="@T@"; gh issue create --title "$T" --body x'
 title_form 10 'title\.' 'gh issue create --title "$(cat @F@)" --body x'
 title_form 11 'title\.' "gh issue create --title${NEXT}  \"@T@\" --body x"
 title_form 12 'title\.' 'gh api repos/o/r/issues -F title=@- <<< "@T@"'
+title_form 13 'title\.' 'gh api repos/o/r/issues -F title="@T@" -f body=x'
+title_form 14 'title\.' 'gh api repos/o/r/issues --field title="@T@" -f body=x'
+title_form 15 'title\.' 'gh api repos/o/r/issues --field title=@@F@ -f body=x'
+title_form 16 'title\.' 'F="@F@"; gh api repos/o/r/issues -F title=@"$F" -f body=x'
+title_form 17 'title\.' 'cd /; gh api repos/o/r/issues -F title=@.@F@ -f body=x'
+title_form 18 'title\.' 'gh issue create --title "@T@ $X" --body x'
+title_form 19 'here-document, line 1\.' "gh api repos/o/r/issues -F title=@- -f body=x <<'EOF'"$'\n'"@T@"$'\n'"EOF"
+title_form 20 'here-document, line 1\.' "cat <<'EOF' | gh api repos/o/r/issues -F title=@- -f body=x"$'\n'"@T@"$'\n'"EOF"
+title_form 21 'title\.' 'gh api repos/o/r/issues -F title=@- -f body=x < @F@'
+title_form 22 '--input payload \(title or body\), line 2 of the text read from the payload\.' 'gh api repos/o/r/issues --input - < @J@'
+title_form 23 '--input payload \(title or body\), line 1 of the text read from the payload\.' "gh api repos/o/r/issues --input - <<< '{\"issue\":{\"title\":\"@T@\"}}'"
+title_form 24 'here-document, line 1\.' "gh issue create --title \"\$(cat <<'EOF'"$'\n'"@T@"$'\n'"EOF"$'\n'")\" --body x"
+title_form 25 'title\.' 'gh issue create --title "$(< @F@)" --body x'
+title_form 26 'title\.' 'gh issue create --title "$(/bin/cat @F@)" --body x'
+title_form 27 'title\.' 'U="$(gh issue create --title "@T@" --body x)"'
+title_form 28 'title\.' 'U=`gh issue create --title "@T@" --body x`'
+title_form 29 'quoted command, line 1\.' "bash -c 'gh issue create --title \"@T@\" --body x'"
+title_form 30 'quoted command, line 1\.' "eval \"gh issue create --title '@T@' --body x\""
+title_form 31 'quoted command, line 1\.' "echo \"gh issue create --title '@T@' --body x\""
 
 set_mode warn
 title_case "[title:planted] 1 → one row: class, shape, place, digest, never the text" \
@@ -388,6 +407,17 @@ title_case "[title:alone] 5 → a hit does not hide an unread operand" \
   "The report above is not the whole result.*the body operand" "!BLOCKED (fail-closed)"
 title_case "[title:alone] 6 → a marker in the body does not excuse the title" \
   "gh issue create --title \"${MEMLINE}\" --body-file ${WORK}/mem_over.md" 2 "operator auto-memory entry reference.*Where: title\\."
+title_case "[title:alone] 11 → a title file that is not there is named as the title" \
+  "gh api repos/o/r/issues -F title=@${WORK}/absent.txt -f body=x" 2 "${NE_BLOCK}.*the title operand .*could not be read \\(absent\\)"
+title_case "[title:payload] 1 → a payload that is not there: the notice names both fields, and its remedy the flag" \
+  "gh api repos/o/r/issues --input ${WORK}/absent.json" 2 "${NE_BLOCK}.*the title or body operand .*could not be read \\(absent\\)" \
+  "give --body-file or --input a literal path"
+title_case "[title:payload] 2 → the same for a payload path that can't be resolved" \
+  "gh api repos/o/r/issues --input \"\$X\"" 2 "${NE_BLOCK}.*the title or body operand .*could not be read \\(unresolved\\)" \
+  "give --body-file or --input a literal path"
+title_case "[title:payload] 3 → a body file that is not there keeps its own words" \
+  "gh issue create --title x --body-file ${WORK}/absent.md" 2 "${NE_BLOCK}.*the body operand .*could not be read \\(absent\\)" \
+  "give --body-file a literal path" "!--input"
 
 # own_hooks <dir>: the guard in a folder of its own, in enforce, for an arm that reads or breaks a
 # log. The log files beside the guard stay as they are. The shared path script is taken from where

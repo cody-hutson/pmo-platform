@@ -33,7 +33,8 @@
 # can stand in it. When nothing matched, the one notice quotes the operand as it was written.
 #
 # NOT REACHED: a gh command that the gh-write gate below does not admit, every gh project
-# command among them; a nested operand the reader cannot read (tagged nested-unread, never
+# command among them; some ways of writing a flag and its text, whose text can go unread
+# without a report; a nested operand the reader cannot read (tagged nested-unread, never
 # reported); nesting deeper than 3; gh run inside a script the command runs.
 #
 # HONEST coverage limit: a PreToolUse hook fires only on Claude's OWN gh tool calls.
@@ -415,13 +416,15 @@ ts="$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
 # the verdict, mode-coupled: log_error + stderr; enforce exits 2, warn/off exit 0 with a
 # notice that says how to make the operand readable. A hit above outranks this — a leak the
 # reader did see is reported as a leak, and the unread operand is named after it. ---
-_ne_what=""
+_ne_what=""; _flags="--body-file"; _files="body"
 if [ "$HB_STATUS" != ok ] || [ -n "$HB_UNREAD" ] || [ "$SCAN_NE" -ne 0 ]; then
   if [ -n "$HB_UNREAD" ]; then
     _first="${HB_UNREAD%%$'\n'*}"
     _op="${_first#*$'\t'}"
-    # Which field: the reader tags an unread title. One row and the tag: it is the title.
+    # Which field: the reader tags an unread title. One row and the tag: it is the title. It tags an
+    # unread --input payload too, which can hold both fields.
     case $'\n'"${HB_FORMS}"$'\n' in
+      *$'\n'input-unread$'\n'*) _field="title or body"; _flags="--body-file or --input"; _files="body or payload" ;;
       *$'\n'title-unread$'\n'*)
         if [ "$HB_UNREAD" = "$_first" ]; then _field="title"; else _field="title or body"; fi ;;
       *) _field="body" ;;
@@ -438,7 +441,7 @@ if [ "$HB_STATUS" != ok ] || [ -n "$HB_UNREAD" ] || [ "$SCAN_NE" -ne 0 ]; then
     _ne_what="the text could not be read (${HB_FORMS//$'\n'/, })"
   fi
 fi
-_fix="Make the text readable before the call: type a title in the command, or assign it as a literal earlier in the same command; give --body-file a literal path, or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it."
+_fix="Make the text readable before the call: type a title in the command, or assign it as a literal earlier in the same command; give ${_flags} a literal path, or a variable assigned a literal earlier in the same command; write a ${_files} file in an earlier command, not in the one that posts it."
 
 if [ -z "$T_CLASS" ] && [ -z "$B_CLASS" ]; then
   if [ -z "$_ne_what" ]; then exit 0; fi

@@ -30,7 +30,7 @@
 #                 reason from the closed set unresolved · absent · unreadable · stdin · oversize ·
 #                 written-in-command
 #     HB_FORMS    diagnostic tags, one per line. title-unread: at least one operand the reader could
-#                 not read is a title.
+#                 not read is a title. input-unread: at least one is a --input payload.
 #   No gh invocation, or one with no body or title operand, gives ok with empty text: each guard
 #   keeps its own empty-content verdict.
 #
@@ -64,8 +64,7 @@
 #   (--body, --title). -F|--field body=@PATH is read in every family. The invocation is any unquoted
 #   word gh or */gh followed by a family, and runs to the end of its segment, so wrapper commands in
 #   front of it need no enumeration. A backslash at the end of a line joins the next line to it, also
-#   between a flag and its text. On an issue or pull request, one-letter flags written together are
-#   read one by one, so -dt TITLE is -d and -t TITLE.
+#   between a flag and its text.
 #   A word resolves only through: literal text; an unquoted ~ or ~/ (the guard's HOME); $NAME,
 #   ${NAME}, ${NAME:-w} and ${NAME-w} from a literal assignment earlier in the same command (never w
 #   when NAME is not so assigned); $(cat P), $(< P) and $(/bin/cat P) as file P; $(cat <<…) as that
@@ -88,9 +87,10 @@
 #   never reported, because a program string and prose about a command cannot be told apart.
 #
 # NOT REACHED: a gh command that isn't in the families above, or that the guard's own gate does not
-# admit (the path-leak guard's gate admits no gh project command); a nested operand the reader cannot
-# read (tagged nested-unread, never reported); nesting deeper than 3; gh run inside a script the
-# command runs.
+# admit (the path-leak guard's gate admits no gh project command); some ways of writing a flag and
+# its text, because gh takes more of them than this reader follows, and text written in one of those
+# can go unread without a report; a nested operand the reader cannot read (tagged nested-unread, never
+# reported); nesting deeper than 3; gh run inside a script the command runs.
 #
 # ONE OF THREE LEXICAL MODELS. This reader is the hooks' third lexical model, beside
 # command-position.awk (ADR-187) and block-destructive.sh's script_word_scan and
@@ -678,11 +678,9 @@ function api_field(k, off, typed,    s, eq, key, vo) {
 }
 function pre(v, p) { return (substr(v, 1, length(p)) == p) }
 function short_attached(v, f) { return (substr(v, 1, 2) == f && length(v) > 2) }
-# unbundle: -dt TEXT is -d and -t TEXT. SET lists the one-letter flags that take no value.
-function unbundle(j, set) { while (CW_v[j] ~ /^-[a-z][A-Za-z]/ && index(set, substr(CW_v[j], 2, 1))) CW_v[j] = "-" substr(CW_v[j], 3) }
 function parse_issue(j,    v) {
   for (; j <= NW; j++) {
-    unbundle(j, "defw"); v = CW_v[j]
+    v = CW_v[j]
     if (v == "--" && !CW_q[j]) break
     if (v == "-b" || v == "--body") { op_inline(j + 1, 1, "inline", "body"); j++; continue }
     if (pre(v, "--body=")) { op_inline(j, 8, "inline", "body"); continue }
@@ -824,7 +822,7 @@ _hb_miss() {
   if [ "${1-}" = nested ]; then
     _hb_form nested-unread
   else
-    if [ "${1-}" = title ]; then _hb_form title-unread; fi
+    case "${1-}" in title|input) _hb_form "${1-}-unread" ;; esac
     _hb_unread "${2-}" "${3-}"
   fi
   return 0
@@ -1008,7 +1006,7 @@ _hb_records() {
         _hb_file "$_HB_F2" "$_HB_F3" "$_HB_F4" "$_hb_body" "$_HB_F5"
         ;;
       U)
-        if [ "$_HB_F3" = title ]; then _hb_form title-unread; fi
+        case "$_HB_F3" in title|input) _hb_form "${_HB_F3}-unread" ;; esac
         _hb_unread "$_HB_F2" "${_HB_F4}${_HB_F5:+$_HB_TAB}${_HB_F5}"
         ;;
       R)
