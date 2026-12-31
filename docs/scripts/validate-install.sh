@@ -1086,8 +1086,10 @@ else:
 #
 # "This PreToolUse entry is the platform's": a bare command, no arguments, to a script
 # whose name the platform knows, in this workspace's hooks folder, or in the hooks folder
-# of a workspace that moved. An entry counts as moved only when its workspace folder can be
-# seen to be gone; a workspace that is there, or that is only out of reach, has not moved.
+# of a workspace that moved. An entry counts as moved when the disk shows that its workspace
+# folder is not there: the folder that held it is there and can be searched, and is not
+# /Volumes. A workspace that is there, or that is only out of reach, has not moved. A
+# workspace on a drive that is not connected can look moved.
 # This is what the install check GRADES. The step takes out less: see merge() in
 # setup-workspace.sh.
 # No apostrophe inside the string.
