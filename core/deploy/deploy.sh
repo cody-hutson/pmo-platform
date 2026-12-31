@@ -244,7 +244,7 @@ readonly ENUMERATION_DRIFT_ROLLOUT_ARMED="2026-11-13"
 # applies where the sweep counts two or more organizations, or cannot count them, until the
 # install has answered; _ox_shakedown decides that. An install answers for itself alone, with
 # warn or enforce in its own organization-crossings.mode file, and no commit records it
-# ({{ADR:install-answers-its-own-shakedown}}). The flip for every install is the operator's
+# (ADR-256). The flip for every install is the operator's
 # decision, after a warn-log review: change the check's committed default to
 # resolve_check_mode "organization-crossings" "enforce" and delete the deadline arm, its gate
 # and their self-test arms in the same commit; record the flip declined in its flip-decision
@@ -8466,7 +8466,7 @@ print((datetime.datetime.now(datetime.timezone.utc).date()-datetime.date.fromiso
 #   OX_ORGANIZATIONS as _ox_report left it. <answer> is the literal `answered` or `open`, from
 #   Check 86's `case` over the install's own mode file (a literal for WE-K's reason). Two values
 #   stand the deadline down: `answered`, because this install has decided for itself
-#   ({{ADR:install-answers-its-own-shakedown}}), and `fewer-than-two`, because the check has no
+#   (ADR-256), and `fewer-than-two`, because the check has no
 #   subject here and so no shakedown to end. Any other value, empty and missing included, runs
 #   _ox_deadline, which reads the committed constants and today's date and nothing else
 #   (ADR-167). The gate trusts the sweep's count and cannot see a record that is gone.
@@ -10061,7 +10061,7 @@ cmd_check() {
   # a blocking gate with no repo record of the arming.
   # One exception, for one check: Check 86 also reads an install's own
   # `organization-crossings.mode`, holding warn or enforce, as that install's ANSWER to its
-  # shakedown deadline ({{ADR:install-answers-its-own-shakedown}}). The deadline stands down on
+  # shakedown deadline (ADR-256). The deadline stands down on
   # that install and nowhere else. An answer is not a flip: it graduates nothing, and the
   # committed default stays the only form a flip for every install may take.
   resolve_check_mode() {
@@ -19384,7 +19384,7 @@ print((datetime.datetime.utcnow().date()-a).days)' "$GATE_ROLLOUT_ARMED" 2>/dev/
           *) _ox_report warn "$ox_rc" "$ox_out" "$ox_ops" ;;
         esac
       fi
-      # The install's own answer ({{ADR:install-answers-its-own-shakedown}}): the same lookup with
+      # The install's own answer (ADR-256): the same lookup with
       # a default that is no mode word, so a valid file can be told from no file.
       local ox_answer
       ox_answer="$(resolve_check_mode "organization-crossings" "undecided")"
