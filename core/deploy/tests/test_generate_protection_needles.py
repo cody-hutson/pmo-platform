@@ -2299,6 +2299,9 @@ FORMS_THAT_STOP = (
     ("the field's name in quotes", [_FIRST, '"alias": Annie Sample'], "aliases", UNREAD),
     ("the field's name with a capital letter", [_FIRST, 'Aliases: ["Annie Sample"]'], "aliases", UNREAD),
     ("the field's name in two words", ["Full Name: Casey Sample"], "full_name", UNREAD),
+    ("the field's name in single quotes", [_FIRST, "'aliases': [\"Annie Sample\"]"], "aliases", UNREAD),
+    ("the field's name with a hyphen", ["full-name: Casey Sample"], "full_name", UNREAD),
+    ("the field's name in one word", ["fullname: Casey Sample"], "full_name", UNREAD),
     ("a number sign in a value", ["full_name: Casey#Sample"], "full_name", REFUSED),
     ("a backslash in a value", [_FIRST, "aliases: [Annie\\Sample]"], "aliases", REFUSED),
 )
