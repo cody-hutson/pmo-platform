@@ -33,11 +33,11 @@ A tool-server call raises a third. Its arguments are JSON, and a field that usua
 
 ## Decision
 
-**Both filing guards read the text that one list of gh forms posts. A call whose own words show that it posts no text is not a filing. Every other empty or failed read fails closed as before.**
+**Both filing guards read the text that one list of gh forms posts. A call that a plainly written command shows to post no text is not a filing. Every other empty or failed read fails closed as before.**
 
 1. **One list.** Both guards read the text that the gh forms of one list post to a hosted work item, project item or release. The list is the table in `core/standards/gh-api-convention.md` § 2.2 and is not restated here. Both gates carry one pattern.
-2. **A call that posts no text is not a filing,** so neither the destination rules nor the content rules apply to it. The call itself has to show it, by its own words as they are written and against a closed list. An empty read of any other call still fails closed, as ADR-091 item 4 says.
-3. **No verdict that rests on a completed read gets looser,** and no call that was judged before leaves early. The early exit is taken only when the command shows no more posting forms than the reader has vouched for; otherwise the earlier rules decide. One kind of refusal changes: it came only from a read that failed on the shape of a call's arguments. That text is now read, and the call gets the verdict of its text.
+2. **A call that posts no text is not a filing,** so neither the destination rules nor the content rules apply to it. The command has to show it: the call by its own words, against a closed list, and the whole command, from its first character to its last, by being made only of a short closed list of plain pieces. An empty read of any other call still fails closed, as ADR-091 item 4 says.
+3. **No verdict that rests on a completed read gets looser,** and no call that was judged before leaves early. The early exit is taken only when the command shows exactly as many posting forms as the reader has vouched for; otherwise the earlier rules decide. One kind of refusal changes: it came only from a read that failed on the shape of a call's arguments. That text is now read, and the call gets the verdict of its text.
 4. **Tool-server verbs whose text is optional.** The scope-segregation guard's tool-server branch has a second class of verbs, whose text is optional. In a call of that class that the guard judges, it reads every string outside a closed list of selector fields, and inside a selector everything but its plain id, name or key.
 5. **The arguments of a tool call that the guard judges are read whatever their shape.** A read that fails is an incomplete extraction in the sense of ADR-091 item 4, never an empty one.
 
@@ -62,14 +62,14 @@ A tool-server call raises a third. Its arguments are JSON, and a field that usua
 **Positive.**
 
 - One table answers which gh forms are read, for both guards, and one pattern stands behind it.
-- A label, milestone, status or project field change whose own words show that it posts no text passes without a notice, also at a public destination and in `enforce`.
+- A label, milestone, status or project field change whose own words show that it posts no text, in a command that is written plainly, passes without a notice, also at a public destination and in `enforce`.
 - A tool call that the guard judges gets the verdict of its text when its arguments have an unusual shape, not a refusal for the shape.
 - A read that fails says so, in the notice and in the error log.
 
 **Negative, and accepted.**
 
 - The list of words that carry no text is closed. When gh adds a harmless flag, a call that uses it is judged as a filing until the list has the flag.
-- A change that posts nothing, but whose own words do not show it, is judged as a filing. When the scope guard refuses one, it says how to write it.
+- A change that posts nothing is judged as a filing when its command does not show it. When the scope guard refuses one as an unread text, it says how to write it.
 - A command that names a posting form anywhere else, in a comment or in a quoted note, is judged as well. That errs on the safe side.
 - A text edit at a destination that no tracker declares gets the routing rule, as a create does.
 - Text that a command takes from a variable with no value in the command cannot be read, for a release as for an issue body. The standard's § 2.2 gives a wording that can.
