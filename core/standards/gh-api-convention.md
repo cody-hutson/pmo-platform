@@ -186,8 +186,8 @@ extraction, after scanning whatever it could read. Both verdicts are
 mode-coupled. A command longer than 65,536 characters, or a read that passes its
 120-second deadline, is not evaluated either. This isn't complete. gh takes a flag
 and its text in more ways than the reader follows, and text written in one of
-those can go unread without a report. The forms the guards do not reach are named
-in the table's last row.
+those can go unread without a report. The table's last row names the main forms
+the guards do not reach.
 
 <!-- design-artifact: flow-class=data-flow; name=hosted-body-posting-forms; depicts=core/hooks/lib/hosted-body.sh -->
 | Form | Operand as written | Resolution | Read by path-leak | Read by scope-seg | Unread reason |
