@@ -7,6 +7,7 @@ Corpus-level index of all pmo-platform releases. Chronological-recent-first row 
 
 | Version | Milestone | Date | Theme | Release PR | Release Notes |
 |---|---|---|---|---|---|
+| v7.10 | guards-fit-a-single-organization | 2026-12-31 | — | #10024 | [notes/v7.10_RELEASE_NOTES.md](notes/v7.10_RELEASE_NOTES.md) |
 | v7.09 | organizations-close-cleanly | 2026-12-27 | — | #9967 | [notes/v7.09_RELEASE_NOTES.md](notes/v7.09_RELEASE_NOTES.md) |
 | v7.08 | plan-verifier-never-passes-unread-rows | 2026-12-25 | — | #9885 | [notes/v7.08_RELEASE_NOTES.md](notes/v7.08_RELEASE_NOTES.md) |
 | v7.07 | cross-organization-writes-are-caught | 2026-12-24 | — | #9867 | [notes/v7.07_RELEASE_NOTES.md](notes/v7.07_RELEASE_NOTES.md) |

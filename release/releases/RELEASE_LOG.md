@@ -299,7 +299,7 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 | v7.07 | cross-organization-writes-are-caught | #9290, #9291, #9292 | #9867 | `8cba35a3062a2699fe1d805dc82b31117e6b9ad7` | `v7.07` | VERIFIED | 2026-12-24 |
 | v7.08 | plan-verifier-never-passes-unread-rows | #7646, #7899, #7898 | #9885 | `e03d2c322401c8fbc3a4a6ee3b1c8ffbe10eb86b` | `v7.08` | VERIFIED | 2026-12-25 |
 | v7.09 | organizations-close-cleanly | #9301, #9304, #9302, #9303 | #9967 | `eeb8a3145671ccc3fd7120498dd988961615f297` | `v7.09` | VERIFIED | 2026-12-27 |
-| v7.10 | guards-fit-a-single-organization | #9934, #9931, #9929, #9791, #9794, #9979 | #10024 | `053011223ebfcb67021f66dd189153b336738ddb` | `v7.10` | DEPLOYED | 2026-12-31 |
+| v7.10 | guards-fit-a-single-organization | #9934, #9931, #9929, #9791, #9794, #9979 | #10024 | `053011223ebfcb67021f66dd189153b336738ddb` | `v7.10` | VERIFIED | 2026-12-31 |
 
 #### Deployment Log v7.10
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy of `ppm-agent` are complete and read back. The hook refresh, the wiring step and the new build of the protection list are left to each install (item 3).** Paths are repository-relative.
@@ -347,7 +347,20 @@ Spec: [`stage-12-execute.md § Phase B5`](../references/pipeline/stage-12-execut
 
 **Timestamp:** 2026-12-31 19:22 UTC (Thursday). The `Date` cell is the merge's `mergedAt`, `2026-12-31T19:22:24Z`. The tag was made at `20:32:47Z`, the version-binding row followed at `20:33:04Z`, and the deploy's rows read `20:33:41Z`.
 **Cycle-Time:** 2h31m — (T_GO=2026-12-31T18:02:30Z; T_DEPLOY=2026-12-31T20:33:41Z; mechanism: compute-cycle-time.sh)
+**Velocity:** planned 28 pts / delivered 28 pts (1.00); files-changed 64; allocation 0/24/4 pts (feature/debt/protocol-slack); class novel; mechanism: compute-release-velocity.sh
 **Result:** SUCCESS — the merge, the version claim, the plan stamp, the version-binding row and the release-stamped deploy of one skill, one package and the rules mirror are complete and read back. The steps of item 3 are left to each install and are not part of this deploy.
+**Outcome:** SUCCESS
+**Close-Class-Telemetry:** retro-conformance 10/10 (1.00); lessons-population 0/2 (0.00); carry-forward-closure N/A — no carry-forward items raised; pattern-emergence deferred-to-aggregate (see synthesize-release-learnings.sh); rollup-presence present; evidence-preservation 39/39 (1.00); evidence-close-gate N/A; mechanism: compute-close-class-telemetry.sh
+
+#### Release Learnings v7.10
+
+**Synthesized at:** 2026-12-31T22:07:26Z
+**Source events:** 1 `release-synthesis/learnings-triple` row(s) from `pipeline-event-log.md` (filter: release=`v7.10`)
+**Source-row anchors:** `pipeline-event-log.md` row(s) at ts `2026-12-31T21:42:21Z`
+
+**Surprise:** one of seven cards left the release because its third test round still ended with an open blocker
+**Would-change:** compare a changed guard with the version on main in its first test round
+**Watch-for:** some process texts still ask for the result of a whole deploy check on a real install
 
 #### Deployment Log v7.09
 **Files deployed:** **The merge, the version claim with its plan stamp, the version-binding row and the release-stamped deploy of 31 skills are complete and read back. So are the hook refresh, the charter sentence and the allowlist rows, which came with the operator's own `./update.sh` on 2026-12-28 (item 3).** Paths are repository-relative.
