@@ -851,9 +851,10 @@ inactive_org_block() {
     "(always-enforce; filing → closed or archived organization's tracker)"
 }
 
-# What SEG-002 says to do about an empty read, in the same words at either destination: how to post a
-# text that can be read, and how to write a call that posts none.
-readonly SEG2_HOW="post the text so that it can be read: in gh as an inline --body, as --comment on a close, --notes on a release or --text on a project field, or as a --body-file with a literal path or a variable assigned a literal earlier in the same command; for MCP, as a string in the call's text field. For a call that posts no text, write its words as they are, put a variable that is a flag's value in double quotes, start the command with gh, and name no other posting command in it, not even in a comment"
+# What SEG-002 says to do, in the same words wherever it answers. SEG2_READ: how to post a text that
+# can be read. SEG2_HOW adds how to write a call that posts none, for a read that came back empty.
+readonly SEG2_READ="post the text so that it can be read: in gh as an inline --body, as --comment on a close, --notes on a release or --text on a project field, or as a --body-file with a literal path or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it; for MCP, as a string in the call's text field"
+readonly SEG2_HOW="${SEG2_READ}. For a call that posts no text, write its words as they are, put a variable that is a flag's value in double quotes, start the command with gh, and name no other posting command in it, not even in a comment"
 
 # ==========================================================================
 # STEP 4 — ROUTE BY SCOPE
@@ -1042,7 +1043,7 @@ fi
 if [ -n "$NE_WHAT" ]; then
   apply_block "BLOCK-SCOPE-SEG-002" \
     "content extraction was INCOMPLETE for a filing to a scope:public destination ('${DEST_ID}'): ${NE_WHAT} — cannot verify the content carries no private markers (fail-closed). Tool: ${TOOL_NAME}." \
-    "make the body readable before the call (give --body-file a literal path, or a variable assigned a literal earlier in the same command; write a body file in an earlier command, not in the one that posts it; for MCP, send the text as a string in the call's text field), reinstall the hook bundle if the reader is missing, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
+    "${SEG2_READ}. Or reinstall the hook bundle if the reader is missing, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
     "${DEST_ID}:${TOOL_NAME}:incomplete-extraction"
 fi
 
