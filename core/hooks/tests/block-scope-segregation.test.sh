@@ -1036,6 +1036,8 @@ post words-2 1  'IFS=,; F="2,--body,generic"; gh issue edit 5 @PUB@ --add-label 
 post words-2 2  'V=x; V+=" --body generic"; gh issue edit 5 @PUB@ --add-label $V'
 post words-2 3  'V=x; printf -v V "%s" "x --body generic"; gh issue edit 5 @PUB@ --add-label $V'
 post words-2 4  'V="x --body generic"; false && V=x; gh issue edit 5 @PUB@ --add-label $V'
+post words-2 5  'V=x; V+=" --body generic"; gh issue edit 5 @PUB@ --add-label $V --remove-label y'
+post words-2 6  'gh issue edit 5 @PUB@ --add-label <(echo x) --remove-label y'
 
 post words-3 1  'V=7; printf -v V "%s" "--body=@T@"; gh issue edit 5 @PUB@ --add-label x "$V"'
 post words-3 2  'V="--body=@T@"; false && V=7; gh issue edit 5 @PUB@ --add-label x "$V"'

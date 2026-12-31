@@ -32,14 +32,17 @@
 #     HB_FORMS    diagnostic tags, one per line. title-unread: at least one operand the reader could
 #                 not read is a title.
 #     HB_NO_TEXT  how many gh invocations the reader recognised, when every one of them is an edit,
-#                 a close, a reopen or a project field change written plainly on one line, and each
-#                 word of it is on a closed list of words that carry no text; else 0. An unknown
-#                 flag, an unquoted expansion, brace or glob that could become several words, a
-#                 wrapper in front of gh, a nested program string or any diagnostic tag gives 0. The
-#                 number covers only what the reader recognised, so a guard that acts on it compares
-#                 it with its own count of posting forms in the raw command first. gh project
-#                 item-add, gh api and every create or comment always give 0: their present verdict
-#                 is kept.
+#                 a close, a reopen or a project field change whose own words, as written, show that
+#                 it posts no text; else 0. The command words stand plainly on one line, and nothing
+#                 but assignments and reserved words stands in front of them. Each flag is on a
+#                 closed list of flags that carry no text. The name of a flag and a word of its own
+#                 are literal text. The value of a flag is one word: outside double quotes it holds
+#                 no expansion, and inside them only the few that function shown names. The call ends
+#                 where a command can end. Anything else, a nested program string or any diagnostic
+#                 tag gives 0. The number covers only what the reader recognised, so a guard that
+#                 acts on it compares it with its own count of posting forms in the raw command
+#                 first. gh project item-add, gh api and every create or comment always give 0:
+#                 their present verdict is kept.
 #   No gh invocation, or one with no body or title operand, gives ok with empty text: each guard
 #   keeps its own empty-content verdict.
 #

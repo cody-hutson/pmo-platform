@@ -851,6 +851,10 @@ inactive_org_block() {
     "(always-enforce; filing → closed or archived organization's tracker)"
 }
 
+# What SEG-002 says to do about an empty read, in the same words at either destination: how to post a
+# text that can be read, and how to write a call that posts none.
+readonly SEG2_HOW="post the text so that it can be read: in gh as an inline --body, as --comment on a close, --notes on a release or --text on a project field, or as a --body-file with a literal path or a variable assigned a literal earlier in the same command; for MCP, as a string in the call's text field. For a call that posts no text, write its words as they are, put a variable that is a flag's value in double quotes, start the command with gh, and name no other posting command in it, not even in a comment"
+
 # ==========================================================================
 # STEP 4 — ROUTE BY SCOPE
 # ==========================================================================
@@ -884,7 +888,7 @@ if [ "$SCOPE" = "private" ]; then
     if [ -n "$NE_WHAT" ]; then _x_what="INCOMPLETE (${NE_WHAT})"; else _x_what="EMPTY / unparseable"; fi
     apply_block "BLOCK-SCOPE-SEG-002" \
       "content extraction was ${_x_what} for a filing to a bound scope:private destination ('${DEST_ID}') while two or more organizations exist — cannot verify the content carries no other organization's entries (fail-closed). Tool: ${TOOL_NAME}." \
-      "make the body readable before the call (an inline --body, a --body-file with a literal path or a variable assigned a literal earlier in the same command; for MCP, send the text as a string in the call's text field), for a change that posts no text, write its arguments as literals in the call, reinstall the hook bundle if the reader is missing, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
+      "${SEG2_HOW}. Or reinstall the hook bundle if the reader is missing, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
       "${DEST_ID}:${TOOL_NAME}:private-extraction"
   fi
   exit 0
@@ -945,7 +949,7 @@ fi
 if [ -z "$CONTENT_STRIPPED" ] && [ -z "$NE_WHAT" ]; then
   apply_block "BLOCK-SCOPE-SEG-002" \
     "content extraction was EMPTY / unparseable for a filing to a scope:public destination ('${DEST_ID}') — cannot verify the content carries no private markers (fail-closed; the MCP surface commonly yields empty extraction). Tool: ${TOOL_NAME}." \
-    "file via an extractable form (inline --body / --body-file for gh; a recognized content field for MCP), for a change that posts no text, write its arguments as literals in the call, add an exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
+    "${SEG2_HOW}. Or add an exemption to .claude/scope-segregation-allowlist.txt, or set CLAUDE_HOOK_BYPASS=1 if intentional" \
     "${DEST_ID}:${TOOL_NAME}:empty-extraction"
 fi
 
