@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
+# <!-- repo-integrity: allow-memory-ref -->  the protected list names the ~/.claude/memory folder it guards.
 # block-rm-prefer-trash.sh — PreToolUse hook enforcing workspace deletion containment
 # and Trash-redirect convention.
 # hook-owner: core/rules/bypass-mode-readiness/block-rm-prefer-trash.md
 #
-# Outside ${WORKSPACE_ROOT}/, file deletion via rm/rmdir/unlink/trash/osascript
-# Trash-verb is BLOCKED, with ONE admitted class: a Trash move of a single
-# auto-memory entry (see MEMORY-STORE ARM). Inside the workspace, rm/rmdir/unlink is
-# BLOCKED with a runtime-auto-detected Trash-equivalent suggestion (3-tier: trash in
-# PATH → /opt/homebrew/opt/trash/bin/trash → osascript Finder fallback). A git
-# command exempts its own segment only (git history provides recoverability); every
-# other segment of the line is judged, and a deletion or Trash verb that does not name
-# all its targets on its line, or that sits on a command carrying a line continuation, is
-# refused under the strict policy.
+# A permanent delete (rm/rmdir/unlink) is BLOCKED: outside ${WORKSPACE_ROOT}/ as forbidden,
+# inside it with a runtime-auto-detected Trash-equivalent suggestion (3-tier: trash in
+# PATH → /opt/homebrew/opt/trash/bin/trash → osascript Finder fallback). A Trash move
+# (trash, or the Finder delete) is ALLOWED wherever its target is, except for a short
+# protected list and for emptying the Trash (see TRASH MOVES). A git command exempts its own
+# segment only (git history provides recoverability); every other segment of the line is
+# judged, and an rm, rmdir or unlink that does not name all its targets on its line, or that
+# sits on a command carrying a line continuation, is refused under the strict policy.
 #
 # Composes with (does not replace) the existing 6 PreToolUse hooks: block-destructive,
 # block-egress, block-mcp-writes, block-credential-reads, block-shell-injection,
@@ -45,14 +45,9 @@ readonly BLOCK_LOG="${HOOK_DIR}/block-log.jsonl"
 readonly BYPASS_LOG="${HOOK_DIR}/bypass-log.jsonl"
 readonly WORKSPACE_ROOT="${CLAUDE_WORKSPACE_ROOT:-$HOME/Claude}"
 
-# --- MEMORY-STORE ARM: where the auto-memory store is declared ---
-# Read from the operator's USER-scope settings file only — the same file the installer
-# re-homes this hook's own PreToolUse wiring into — so the arm and the guard carrying it
-# share one trust root. Deliberately no environment override: Claude Code ignores
-# platform-only variables, so an override could re-point the arm while the hooks stay
-# wired, and BLOCK-DESTRUCTIVE-023 does not cover one. Project and local settings are
-# repository-supplied, so they never admit: they are read only to word a refusal (see
-# memory_arm_verdict). Tests sandbox HOME.
+# --- MEMORY-STORE READER: where the auto-memory store is declared ---
+# Read from the operator's USER-scope settings file only, with no environment override, and only to
+# word a refusal (see memory_arm_verdict). It allows nothing. Tests sandbox HOME.
 readonly MEMORY_SETTINGS_FILE="${HOME:-}/.claude/settings.json"
 
 # --- SHARED DEPENDENCY RESOLVER (fail CLOSED if the helper is missing/invalid) ---
@@ -135,8 +130,8 @@ JQ="$(resolve_jq)"; readonly JQ
 readonly ANCHOR_PREFIX_BASH='(^|[;&|])[[:space:]]*(/(usr/(local/)?|opt/(homebrew|local)/)?bin/)?'
 
 # --- TRASH-LOCAL: the keg-only location suggest_trash_command recommends (tier 2) ---
-# One constant, read by the suggestion, the Step-3 Trash-verb test and the segment walk (through
-# its one call site, walk_segments), so the hook never recommends a spelling it does not judge.
+# One constant, read by the suggestion and the Step-3 Trash-verb test, so the hook never recommends
+# a spelling it does not judge.
 # Trash-local by design: it is not a member of the shared prefix set above, which stays
 # byte-identical across the four anchor hooks. The path carries no ERE metacharacter, so it is
 # interpolated into the regex as written.
@@ -707,33 +702,23 @@ resolve_and_classify() {
   return "$worst"
 }
 
-# --- MEMORY-STORE ARM: the one admitted class outside ${WORKSPACE_ROOT}/ ---
-# A Trash move of ONE auto-memory entry — the EVICT act of the memory<->corpus lifecycle
-# (core/disciplines/knowledge-architecture.md § Memory↔corpus boundary), re-scoped out of
-# Tier 0 by core/specs/autonomy-tiers.md § Irreducible Human Tasks item 8a. ONE python3
-# program with ONE admitting token: python3 unusable, settings absent or malformed, or any
-# exception prints nothing, and the caller falls through to its existing refusal. The resolver
-# has no raw-path fallback: a target it cannot normalize is class 5 and refused before this arm
-# is consulted, and this arm's own program fails closed the same way. The operand is judged
-# first, so a command whose operand cannot be an entry never opens a settings file. Admits
-# (ELIGIBLE) only when ALL hold:
-#   operand - written only in characters the shell passes through unchanged, absolute
-#             (bare or wholly quoted; a ~/-led operand is not admitted), with no ".."
-#             component; its leaf ends ".md", has no leading dot and is not MEMORY.md
-#             (case-insensitive: realpath keeps the typed case on case-insensitive
-#             volumes); an existing regular file and not a symlink (Trash moves the link
-#             the operand names, not its referent)
-#   store   - autoMemoryDirectory in the USER-scope file: absolute or ~/-prefixed, no
-#             control characters, a strict descendant of $HOME, holding a MEMORY.md
+# --- MEMORY-STORE READER: is an rm target an auto-memory entry? ---
+# It words one refusal and allows nothing: when rm, rmdir or unlink targets an entry, the
+# BLOCK-TRASH-001 text names the Trash move (the EVICT act of the memory<->corpus lifecycle,
+# core/disciplines/knowledge-architecture.md § Memory↔corpus boundary) instead of telling the
+# caller to cancel. ONE python3 program with ONE token, ELIGIBLE: python3 unusable, settings
+# absent or malformed, or any exception prints nothing, and the refusal keeps its ordinary text.
+# The operand is judged first, so a command whose operand cannot be an entry never opens the
+# settings file. Prints ELIGIBLE only when ALL hold:
+#   operand - written only in characters the shell passes through unchanged, absolute (bare or
+#             wholly quoted), with no ".." component; its leaf ends ".md", has no leading dot and
+#             is not MEMORY.md (case-insensitive); an existing regular file and not a symlink
+#   store   - autoMemoryDirectory in the USER-scope file: absolute or ~/-prefixed, no control
+#             characters, a strict descendant of $HOME, holding a MEMORY.md
 #   place   - the operand's resolved parent IS the resolved store
-# The verdict is reached once, when the hook judges; the command resolves the operand again
-# when it runs, so the path judged is the path moved only while the operand's directories
-# are unchanged between the two: the judgment-time class every path-resolving rule carries.
-# A store that only project or local settings declare is never admitted. The program then
-# prints OUTSIDE-USER-SCOPE, so the refusal can say why: the arm reads user scope only.
 readonly MEMORY_ARM_PY='
 import json, os, re, sys
-settings, home, tok, proj = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+settings, home, tok = sys.argv[1], sys.argv[2], sys.argv[3]
 
 def store_of(path):
     try:
@@ -774,46 +759,15 @@ try:
     parent = os.path.realpath(os.path.dirname(tok))
     if store_of(settings) == parent:
         print("ELIGIBLE")
-        sys.exit(0)
-    if proj.startswith("/"):
-        user = os.path.realpath(settings)
-        for name in ("settings.json", "settings.local.json"):
-            cand = os.path.join(proj, ".claude", name)
-            if os.path.realpath(cand) != user and store_of(cand) == parent:
-                print("OUTSIDE-USER-SCOPE")
-                sys.exit(0)
 except Exception:
     sys.exit(0)
 '
 
-# memory_arm_verdict(token) — print the MEMORY-STORE ARM's verdict on token: ELIGIBLE,
-#   OUTSIDE-USER-SCOPE, or nothing. Project and local settings are looked for under the
-#   project root Claude Code passes its hooks, else under the tool call's working
-#   directory. Always returns 0, so its output can be captured under set -e.
+# memory_arm_verdict(token) — print the MEMORY-STORE READER's verdict on token: ELIGIBLE, or
+#   nothing. Always returns 0, so its output can be captured under set -e.
 memory_arm_verdict() {
   [ -x "$PYTHON3" ] || return 0
-  "$PYTHON3" -c "$MEMORY_ARM_PY" "$MEMORY_SETTINGS_FILE" "${HOME:-}" "$1" "${CLAUDE_PROJECT_DIR:-$CWD}" 2>/dev/null || true
-}
-
-# record_memory_admissions — append one admission row per admitted operand to BLOCK_LOG:
-#   one compact JSON line each, carrying the command's digest and never its text or the
-#   entry's path, and no rule key (an admission is not a refusal). Returns non-zero when
-#   any row cannot be written, and the caller then refuses. Call ONLY as an `if` condition.
-record_memory_admissions() {
-  local ts digest i=0
-  ts="$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
-  digest="$("$PRINTF" '%s' "$COMMAND_RAW" | "$SHASUM" -a 256 2>/dev/null)" || return 1
-  digest="${digest%% *}"
-  digest="${digest:0:16}"
-  [ "${#digest}" = 16 ] || return 1
-  while [ "$i" -lt "$MEMORY_ADMISSIONS" ]; do
-    # shellcheck disable=SC2016  # jq filter — single quotes intentional
-    "$JQ" -n -c --arg ts "$ts" --arg hook "$HOOK_NAME" --arg tool "$TOOL_NAME" \
-      --arg digest "$digest" --arg cwd "$CWD" \
-      '{ts:$ts, hook:$hook, action:"memory-evict-admit", tool:$tool, input_digest:$digest, cwd:$cwd}' \
-      2>/dev/null >> "$BLOCK_LOG" || return 1
-    i=$((i + 1))
-  done
+  "$PYTHON3" -c "$MEMORY_ARM_PY" "$MEMORY_SETTINGS_FILE" "${HOME:-}" "$1" 2>/dev/null || true
 }
 
 # suggest_trash_command(abs_path)
@@ -850,10 +804,7 @@ suggest_trash_command() {
 #   file; per-segment partial revert produces silently-degraded
 #   behavior (regex triggers but awk extracts no target tokens, so the
 #   call reads as naming none and is refused by the target-less limb for
-#   the wrong reason). Land as single atomic commit. The keg-only Trash
-#   location is the same coupling for one verb: TRASH_VERB_RE, the keg strip
-#   in the walk (its value passed by walk_segments) and suggest_trash_command
-#   all read TRASH_KEG_DIR, so none can move without the others.
+#   the wrong reason). Land as single atomic commit.
 #
 #   fix F3 (#5644): reads the CANONICALIZED command, not the raw one.
 #   This is the same atomic coupling in a new place — the regex above
@@ -884,20 +835,9 @@ suggest_trash_command() {
 #   segment of its own; the targets reader and the dirs reader also read a verb's segment on
 #   through those fragments (widen), so the readings only add operands and directories.
 #   mode "targets": print `<seg><TAB><token>` for each operand of verb v, the widened reading.
-#   mode "bare":    print `<seg>` for each segment of verb v that does not name all its
-#                   targets on its line: the segment on its own carries no operand under the
-#                   targets mode's skip rules (flags, a "--", redirections and bare shell
-#                   structure are not operands), or its record continues — the record's last
-#                   word ends in an odd run of backslashes, so operands go on to the next line,
-#                   a record of its own. Where the cut at a redirection's ampersand or pipe makes
-#                   the continuation backslash a new command word, the canonicalizer drops it
-#                   (a single leading backslash, from a command word), and what it leaves at the
-#                   record's end continues the record too: a redirection operator left without
-#                   its word, or a both-streams redirection then only the separator and blank the
-#                   canonicalizer inserted. A backslash after a separator the line itself carries
-#                   begins the next line's command and continues nothing. Read once per record,
-#                   whichever redirection precedes the backslash, and every verb segment of a
-#                   continued record is reported. A lone trailing backslash is not an operand.
+#   mode "bare":    print `<seg>` for each segment of verb v that names no operand of its own under
+#                   the targets mode's skip rules: flags, a "--", redirections, bare shell structure
+#                   and a lone trailing backslash are not operands.
 #   mode "dirs":    print `<seg><TAB><kind><TAB><operand>` for each directory change,
 #                   kind DIR (one literal operand), HOME (bare cd) or UNKNOWN (a form
 #                   whose destination cannot be read from the line), for the segment on its
@@ -974,16 +914,7 @@ readonly SEGMENT_WALK_AWK='
     n = split($0, segments, /[;&|]+/);
     split($0, runs, /[^;&|]+/); off = ($0 ~ /^[;&|]/) ? 0 : 1;
     for (k = 1; k <= n; k++) seps[k] = runs[k + off];
-    # The record continues when its last word ends in an odd run of backslashes: the operands go
-    # on to the next line, a record of its own. Read once per record, wherever the cut fell.
     lastword();
-    rc = (lastk > 0 && match(lastt, /\\+$/) && RLENGTH % 2 == 1);  # M-TRASH-RECCONT
-    # A cut at the ampersand or pipe of a redirection can make the continuation backslash a command
-    # word, which the canonicalizer drops, so read what it leaves at the end of the record the same
-    # way: a redirection operator left without its word (the word is on the next line, or the line
-    # is a syntax error), or a both-streams redirection then only the inserted separator and blank.
-    if (lastk > 0 && lastt ~ /^[0-9]*(>>|>|<|<>)$/) rc = 1;  # M-TRASH-RECWORD
-    if (n >= 3 && segments[n] == " " && seps[n - 1] == ";" && segments[n - 1] ~ /^>/ && seps[n - 2] ~ /(^|[^&])&$/) rc = 1;  # M-TRASH-RECBOTH
     for (s = 1; s <= n; s++) {
       seg++;
       widen(s);
@@ -991,12 +922,9 @@ readonly SEGMENT_WALK_AWK='
       if (mode == "dirs") { dir_event(jbase); if (jm > jbase) dir_event(jm); continue; }
       # Strip canonical absolute-path prefix from first token before
       # verb-equality check. Matches the 5 macOS/Linux paths
-      # captured by ANCHOR_PREFIX_BASH at the regex-anchor site, and, for
-      # the Trash verb, the keg-only location TRASH_VERB_RE also matches
-      # (keg, passed by walk_segments to every mode).
+      # captured by ANCHOR_PREFIX_BASH at the regex-anchor site.
       first_token = jt[1];
       sub(/^\/(usr\/(local\/)?|opt\/(homebrew|local)\/)?bin\//, "", first_token);
-      if (v == "trash" && keg != "" && index(first_token, keg "/") == 1) first_token = substr(first_token, length(keg) + 2);
       if (first_token != v) continue;
       endopts = 0; skipnext = 0; nops = 0;
       for (i = 2; i <= jm; i++) {
@@ -1016,17 +944,16 @@ readonly SEGMENT_WALK_AWK='
         if (i <= jbase) nops++;
         if (mode == "targets") print seg "\t" t;
       }
-      if (mode == "bare" && (nops == 0 || rc)) print seg;
+      if (mode == "bare" && nops == 0) print seg;
     }
   }
   END { if (mode == "dirs" && reentrant) print "0\tREENTRANT\t"; }
 '
 
 # walk_segments(mode, verb) — the one call site of SEGMENT_WALK_AWK. Every reader below goes
-# through it, so an argument the walk needs (the keg-only Trash location, TRASH_KEG_DIR, which a
-# Trash call's first token is stripped of) is passed to every mode at once and no reader can omit it.
+# through it, so an argument the walk needs is passed to every mode at once and no reader can omit it.
 walk_segments() {
-  "$PRINTF" '%s' "$COMMAND_CMDPOS" | /usr/bin/awk -v mode="$1" -v v="$2" -v keg="$TRASH_KEG_DIR" "$SEGMENT_WALK_AWK"  # M-TRASH-KEG
+  "$PRINTF" '%s' "$COMMAND_CMDPOS" | /usr/bin/awk -v mode="$1" -v v="$2" "$SEGMENT_WALK_AWK"
 }
 
 extract_target_tokens() {
@@ -1248,7 +1175,7 @@ judge_targets() {
           "use Trash instead: $suggestion (or set CLAUDE_HOOK_BYPASS=1 only if intentional)"
         ;;
       1)
-        # Outside workspace — blocked. An auto-memory entry (MEMORY-STORE ARM) is still
+        # Outside workspace — blocked. An auto-memory entry (MEMORY-STORE READER) is still
         # refused for a permanent-deletion verb, but the refusal names the Trash move.
         if [ "$(memory_arm_verdict "$token")" = "ELIGIBLE" ]; then
           case "$token" in \"*\"|\'*\') suggestion="trash '${token:1:${#token}-2}'" ;; *) suggestion="trash '$token'" ;; esac
@@ -1289,8 +1216,358 @@ judge_targets() {
 # RULE EVALUATION
 # ==========================================================================
 
-# Trash-verb operands the MEMORY-STORE ARM admitted; each leaves one row before the allow.
-MEMORY_ADMISSIONS=0
+# --- TRASH MOVES: allowed, except a short protected list and emptying the Trash ---
+# A Trash move can be undone, so it is allowed inside and outside the workspace however its path is
+# written. TRASH_JUDGE_PY reads the whole command once and prints a verdict, a detail and END:
+#   OK         allowed
+#   PROTECTED  a target is on the protected list, or holds something that is
+#   DELETE     a permanent delete inside a substitution on a Trash call
+#   EMPTY      an option that empties the Trash, which cannot be undone
+# Anything else is failure, and the move is refused.
+# shellcheck disable=SC2016  # python program — single quotes intentional
+readonly TRASH_JUDGE_PY='
+import fnmatch, itertools, os, pwd, re, signal, sys
+# Its own deadline: a reader that has not finished prints no verdict, and no verdict is a refusal.
+signal.signal(signal.SIGALRM, lambda *_: os._exit(3)); signal.alarm(10)
+LIMIT = 4096  # readings of one word, or directories: past it the move is refused, never read in part
+home, cwd, ws = sys.argv[1:4]
+text = sys.stdin.read()
+SQ = chr(39)
+text = re.sub(r"(?<!\\)((?:\\\\)*)\\\n", r"\1", text)
+uid = str(os.getuid())
+TMP = os.path.realpath("/tmp") + "/claude-" + uid
+H = lambda *n: [home + "/" + x for x in n]
+# Anything in these folders, or a folder that holds one of them.
+TREE = H(".claude/hooks", ".ssh", ".gnupg", ".aws", "Library/Keychains") + [
+    "/System", "/Library", "/bin", "/sbin", "/etc", "/private/etc",
+    "/usr/bin", "/usr/sbin", "/usr/lib", "/usr/libexec", "/usr/share"]
+# These files, or a folder that holds one of them.
+FILES = H(".claude/settings.json", ".claude/settings.local.json", ".claude.json",
+          ".config/pmo-platform/operator.toml", ".config/pmo-platform/platform-config.toml")
+# These folders themselves. What is inside them is not protected by this list.
+FOLDERS = ["/", "/Users", "/Applications", "/Volumes", "/private", "/private/tmp", "/private/var", "/tmp", "/var",
+           "/etc", "/opt", "/opt/homebrew", "/usr", "/usr/local", TMP, TMP + "/s", home, ws] + H(
+    "Desktop", "Documents", "Downloads", "Library", "Movies", "Music", "Pictures", "Public", ".claude", ".claude/memory", ".claude/projects", ".config")
+# A bare * directly in one of these clears the whole folder.
+SWEEP = ["/", "/Users", "/Applications", "/tmp", "/private/tmp", TMP, TMP + "/s", home] + H("Desktop", "Documents", "Library")
+GUARD_TEXT = FILES + H(".claude/hooks", ".ssh", ".gnupg", ".aws", "Library/Keychains")
+
+def norm(p):
+    p = re.sub("^/+", "/", os.path.normpath(p))
+    d, b = os.path.split(p)
+    return (os.path.realpath(d).rstrip("/") + "/" + b) if b else "/"
+
+def physical(p):
+    """The same path with each .. taken from where a link leads, and a link named with a closing slash followed."""
+    d, b = os.path.split(p)
+    return os.path.realpath(p) if b in ("", ".", "..") else os.path.realpath(d).rstrip("/") + "/" + b
+
+def parts(p):
+    # The shell writes a negated set [^x]; fnmatch writes it [!x]. A named class counts as any one character.
+    p = re.sub(r"\[\[[:.=].*?[:.=]\]\]", "?", p.lower()).replace("[^", "[!")
+    return [x for x in p.split("/") if x]
+
+def reach(a, b, inside):
+    """Can pattern a name b, a folder that holds b or, with inside, something in b? Both are lists of parts."""
+    if not b: return inside or not a
+    if not a: return True
+    if a[0] == "**": return any(reach(a[1:], b[k:], inside) for k in range(len(b) + 1))
+    return fnmatch.fnmatchcase(b[0], a[0]) and reach(a[1:], b[1:], inside)
+
+TREE_P, ITEM_P, SWEEP_P = [parts(x) for x in TREE], [parts(x) for x in FILES + FOLDERS], [parts(x) for x in SWEEP]
+CHATS_P = parts(home + "/.claude/projects")
+
+def protected(path):
+    for p in {norm(path), physical(path)}:
+        a = parts(p)
+        if any(reach(a, x, True) for x in TREE_P) or any(reach(a, x, False) for x in ITEM_P): return True
+        # Chat history: a chat record, or a folder that holds them. A saved tool result is not one.
+        rest = a[len(CHATS_P):] if reach(a, CHATS_P, True) else []
+        if rest and (len(rest) < 3 or fnmatch.fnmatchcase("subagents", rest[2]) or ".jsonl" in rest[-1]): return True
+        if a and a[-1] in ("*", ".*", "**") and any(len(x) == len(a) - 1 and reach(a[:-1], x, False) for x in SWEEP_P): return True
+    return False
+
+DEL = re.compile(r"(?<![\w./-])(?:/[\w/]*/)?(?:rm|rmdir|unlink)(?=[\s;|&)`])")
+
+def say(verdict, path=""):
+    print(verdict); print(path.replace("\n", " ")); print("END"); sys.exit(0)
+
+ESC = re.compile(r"\\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|.)", re.S)
+def unescape(m):
+    """One escape of a dollar-quoted word."""
+    c = m.group(1)
+    if c[0] in "xuU" and len(c) > 1: return chr(int(c[1:], 16))
+    if c[0] in "01234567": return chr(int(c, 8) & 255)
+    return {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "f": "\f", "v": "\v", "e": "\x1b", "E": "\x1b"}.get(c, c)
+
+def lex(s, i, stop):
+    """One shell word from s[i:], as a list of (kind, text, quoted) pieces, and the next index."""
+    out = []; q = ""
+    def lit(c, quoted): out.append(("lit", c, quoted))
+    while i < len(s):
+        c = s[i]
+        if q == SQ:
+            if c == SQ: q = ""
+            else: lit(c, True)
+            i += 1; continue
+        if c == chr(34): q = "" if q else c; i += 1; out.append(("lit", "", True)); continue
+        if not q and c == SQ: q = SQ; i += 1; out.append(("lit", "", True)); continue
+        if c == "\\" and i + 1 < len(s):
+            lit(s[i + 1], True); i += 2; continue
+        if c == "`":
+            j = s.find("`", i + 1)
+            if DEL.search(s[i:j if j > 0 else len(s)]): say("DELETE")
+            out.append(("sub", "", True)); i = (j if j > 0 else len(s)) + 1; continue
+        if c == "$":
+            if not q and s[i + 1:i + 2] == chr(34): i += 1; continue
+            m = None if q else re.match(r"\$" + SQ + r"((?:[^\\" + SQ + r"]|\\.)*)" + SQ, s[i:], re.S)
+            if m: lit(ESC.sub(unescape, m.group(1)), True); i += m.end(); continue
+            if s[i + 1:i + 2] == "(":
+                n = 0; j = i + 1
+                while j < len(s):
+                    n += {"(": 1, ")": -1}.get(s[j], 0); j += 1
+                    if n == 0: break
+                if DEL.search(s[i:j]): say("DELETE")
+                out.append(("sub", "", True)); i = j; continue
+            m = re.match(r"\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))", s[i:])
+            if m: out.append(("var", m.group(1) or m.group(2), True)); i += m.end()
+            if m and m.group(2) and not q and s[i:i + 1] == "{": lit(JOIN, False)
+            if m: continue
+            m = re.match(r"\$\{([A-Za-z_]\w*)(?::?[-=]([^}]*)|[^}]*)\}", s[i:])
+            if m: out.append(("op", (m.group(1), m.group(2)), True)); i += m.end(); continue
+            m = re.match(r"\$\{[^}]*\}|\$.", s[i:])
+            if m: out.append(("sub", "", True)); i += m.end(); continue
+        if not q and (c.isspace() or c in stop): break
+        lit(c, bool(q)); i += 1
+    return out, i
+
+JOIN = "\x01"  # stands between $name and a brace list, where bash reads $name{a,b} as $namea and $nameb
+VALS = {"HOME": [home], "PWD": [cwd]}
+LISTED = set()  # names a read or a loop fills, in whole or in part, from a list the hook does not see
+PARTLY = set()  # names with an assignment that could not be read
+MARK = "\x00"  # text the reader cannot see. Alone between slashes it is some unknown name; beside other text, a wildcard
+if os.environ.get("TMPDIR"): VALS["TMPDIR"] = [os.environ["TMPDIR"]]
+
+def tilde(user):
+    """The folder ~user names, or the text itself where no such user exists."""
+    if user in ("", "+", "-"): return VALS["PWD" if user else "HOME"]
+    try: return [pwd.getpwnam(user).pw_dir]
+    except (KeyError, ValueError): return ["~" + user]
+
+def expand(word):
+    """Every reading of a word, and whether a piece of it could not be read."""
+    unread = False; start = [""]
+    if word and word[0][:2] == ("lit", "~") and not word[0][2]:
+        n = 1
+        while n < len(word) and word[n][0] == "lit" and not word[n][2] and word[n][1] != "/": n += 1
+        start = tilde("".join(t for _, t, _ in word[1:n])); word = word[n:]
+    values = {}  # one entry for each name, so a name used twice in a word has one value in each reading
+    for k, t, _ in word:
+        if k == "lit": continue
+        got = ["", MARK]
+        if k == "var":
+            got = list(VALS.get(t, []))
+            if t in LISTED: got.append(MARK)
+            if t in PARTLY or not got: got += ["", MARK]
+            unread = unread or t in LISTED or t in PARTLY or t not in VALS
+        elif k == "op":
+            got = list(VALS.get(t[0], [])) + ([t[1]] if t[1] else []); unread = True
+            if not got or t[1] is None: got += ["", MARK]  # a cut or changed value, not a default
+        else: unread = True
+        values[(k, t)] = got
+    size = len(start)
+    for got in values.values(): size *= len(got)
+    if size > LIMIT: say("LONG")
+    reads = []
+    for first in start:
+        for pick in itertools.product(*values.values()):
+            now = dict(zip(values, pick))
+            reads.append(first + "".join(t if k == "lit" else now[(k, t)] for k, t, _ in word))
+    return reads, unread
+
+def braces(s):
+    m = re.search(r"\{([^{}]*,[^{}]*|(-?\d+|\w)\.\.(-?\d+|\w)(?:\.\.-?\d+)?)\}", s)
+    if not m: return [s]
+    if m.group(2) is None: items = m.group(1).split(",")
+    else:  # a range, read without its step
+        a, b = m.group(2), m.group(3); number = a.lstrip("-").isdigit() and b.lstrip("-").isdigit()
+        a, b = (int(a), int(b)) if number else (ord(a[-1]), ord(b[-1]))
+        if abs(a - b) > LIMIT: say("LONG")
+        items = [str(n) if number else chr(n) for n in range(min(a, b), max(a, b) + 1)]
+    got = [y for x in items for y in braces(s[:m.start()] + x + s[m.end():])]
+    if len(got) > LIMIT: say("LONG")
+    return got
+
+def joined(s):
+    """Each length of the letters after JOIN that bash can take into the name before it."""
+    if JOIN not in s: return [s]
+    a, b = s.split(JOIN, 1)
+    return [a + z for k in range(re.match(r"\w*", b).end() + 1) for z in joined(b[k:])]
+
+def spread(word):
+    """Every word a word becomes, and whether a piece of it could not be read. Braces open before ~ does."""
+    reads, bad = expand(word); got = []
+    loose = [t for k, t, quoted in word if k == "lit" and not quoted]
+    if (JOIN, False) in [p[1:] for p in word]: reads += expand([p for n, p in enumerate(word) if word[n + 1:n + 2] != [("lit", JOIN, False)]])[0]
+    for s in (z for r in reads for y in braces(r) for z in joined(y)):
+        got.append(s); name, slash, rest = s[1:].partition("/")
+        if s[:1] == "~" and "~" in loose: got += [t + slash + rest for t in tilde(name)]
+        if s[:1] == "=" and "=" in loose:  # zsh reads =name as the program of that name
+            got += [d + "/" + name for d in ("/bin", "/usr/bin", "/sbin", "/usr/sbin") if name and os.path.exists(d + "/" + name)]
+    return list(dict.fromkeys(got)), bad
+
+STOP = ";|&()<>\n"
+REDIR = re.compile(r"(?:\d+|&)?(?:<<<|<<-?|<>|>>|>\||[<>]&|[<>])[ \t]*")
+
+def words(i, starts):
+    """The words of one simple command from text[i:], its redirections skipped; where each starts goes in starts."""
+    got = []
+    while i < len(text):
+        if text[i] in " \t": i += 1; continue
+        m = REDIR.match(text, i)
+        if m: i = lex(text, m.end(), STOP)[1]; continue
+        if text[i] in STOP: break
+        w, j = lex(text, i, STOP)
+        if j == i: break
+        got.append(w); starts.add(i); i = j
+    return got
+
+def plain(w): return "".join(t for k, t, _ in w if k == "lit")
+
+# Every directory the command can be in: where it starts, and each one a change leads to from there.
+unread_any = False
+dirs = []
+
+def settle():
+    """Read the assignments, loops and directory changes. Run twice: each kind can name the other."""
+    global dirs, unread_any
+    dirs = [cwd] if cwd else []
+    for m in re.finditer(r"(?:^|(?<=[\s;&|(]))(?:for\s+([A-Za-z_]\w*)\s+in\s|([A-Za-z_]\w*)=)", text):
+        name = m.group(1) or m.group(2); i = m.end(); got = []; part = False
+        if m.group(1):
+            while i < len(text) and text[i] not in ";\n":
+                if text[i].isspace(): i += 1; continue
+                w, j = lex(text, i, STOP)
+                if j == i: break
+                r, bad = spread(w); i = j; part = part or bad
+                if not bad: got += r
+        else:
+            w, _ = lex(text, i, STOP); r, part = expand(w)
+            if not part: got = r
+        got = [x for x in got if MARK not in x]
+        if got: VALS[name] = list(dict.fromkeys(VALS.get(name, []) + got))
+        if part or not got: (LISTED if m.group(1) else PARTLY).add(name)
+    for m in re.finditer(r"(?:^|(?<=[\s;&|(]))read\s([^;\n|&<>)]*)", text):
+        LISTED.update(x for x in m.group(1).split() if re.match(r"[A-Za-z_]\w*$", x) and x not in ("HOME", "PWD"))
+    starts = set()  # a word an earlier change already read: the rest of its command was read with it
+    for m in re.finditer(r"(?:^|(?<=[\s;&|({]))(?:cd|chdir|pushd|popd)(?=[\s;&|)<>]|$)", text):
+        if m.start() in starts: continue
+        named = [w for w in words(m.end(), starts) if not (w[0][0] == "lit" and re.match(r"-[A-Za-z-]*$", plain(w)))]
+        r, bad = spread(named[-1]) if named else (VALS["HOME"], False)
+        if bad: unread_any = True
+        for x in r:
+            if x and MARK not in x: dirs += [os.path.join(d, x) for d in (dirs[:] or ["/"])]
+        dirs = list(dict.fromkeys(os.path.normpath(d) for d in dirs))
+        if len(dirs) > LIMIT: say("LONG")
+    VALS["PWD"] = dirs or [""]
+
+settle(); settle()
+outside = []
+def known(c):
+    if MARK not in c: return c
+    return c.replace(MARK, "*") if c.replace(MARK, "") else "_unread_"
+
+def forms(word):
+    """Everything the shell could turn a word into."""
+    global unread_any
+    reads, bad = spread(word); unread_any = unread_any or bad
+    return ["/".join(known(c) for c in r.split("/")) for r in reads]
+
+def judge(paths):
+    for s in paths:
+        if not s: continue
+        for full in ([s] if s.startswith("/") else [os.path.join(d, s) for d in dirs]):
+            if protected(full): say("PROTECTED", norm(full))
+            if not (norm(full) + "/").startswith(os.path.realpath(ws) + "/"): outside.append(norm(full))
+
+calls = 0; starts = set()
+for m in re.finditer(r"(?:^|(?<=[\s;&|({`\"]))\\?(?:[^\s;&|()\"]*/)?trash(?=[\s;|&)<>]|$)", text):
+    calls += 1; ops = 0; letters = set(); ended = False
+    if m.start() in starts: continue
+    for w in words(m.end(), starts):
+        got = forms(w)
+        if not ended and got == ["--"]: ended = True; continue
+        flags = [] if ended else [f for f in got if f.startswith("-")]
+        for f in flags:
+            if re.match(r"--(e|se)", f): say("EMPTY", f)
+            if re.match(r"-[A-Za-z]+$", f): letters.update(f[1:])
+        got = [f for f in got if f not in flags]
+        if got: ops += 1; judge(got)
+        if plain(w) == "{}": unread_any = True
+    # One Trash program empties with -e or -s, and -y, a pipe or a redirect can answer its question. In another, -s beside a file is harmless.
+    if "e" in letters: say("EMPTY", "-e")
+    if "s" in letters and (not ops or "y" in letters or re.search("[|<]", text)): say("EMPTY", "-s")
+    if not ops: unread_any = True
+
+for m in re.finditer(r"POSIX\s+file\s+\\?\"", text):
+    calls += 1
+    w, _ = lex(text[m.end():].split(chr(34))[0].rstrip("\\"), 0, "")
+    judge(forms([(k, t, True) for k, t, _ in w]))
+
+if not calls:  # a call was seen that this reader did not find: read every word as a target
+    unread_any = True; i = 0
+    while i < len(text):
+        w, j = lex(text, i, STOP); i = max(j, i + 1)
+        if w: judge(forms(w))
+
+if unread_any:
+    flat = text.replace("${HOME}", home).replace("$HOME", home).replace("~/", home + "/").lower()
+    for g in GUARD_TEXT:
+        if re.search(re.escape(g.lower()) + r"(?![\w.-])", flat): say("PROTECTED", g)
+say("OK", ("outside " + str(len(set(outside)))) if outside else ("unread" if unread_any else "inside"))
+'
+TRASH_NOTE=""
+trash_gate() {
+  local out="" verdict detail
+  [ -z "$TRASH_NOTE" ] || return 0
+  if [ -x "$PYTHON3" ]; then
+    out="$("$PYTHON3" -c "$TRASH_JUDGE_PY" "${HOME:-}" "$CWD" "$WORKSPACE_ROOT" 2>/dev/null <<<"$COMMAND")" || out=""
+  fi
+  verdict="${out%%"$NL"*}"; detail="${out#*"$NL"}"; detail="${detail%%"$NL"*}"
+  if [ "$out" != "$verdict$NL$detail${NL}END" ]; then verdict=FAILED; fi
+  case "$verdict" in
+    OK) TRASH_NOTE="$detail" ;;
+    PROTECTED)
+      block "BLOCK-TRASH-003" \
+        "this Trash move is on the protected list (system folders, whole home folders, chat history, sign-in keys and the guards' own settings): $detail" \
+        "trash the specific items inside it, or give the operator this command to run (Hook-Blocked → User-Side Handoff)" ;;
+    DELETE)
+      block "BLOCK-TRASH-001" \
+        "this Trash command also runs rm, rmdir or unlink inside a substitution, which deletes for good" \
+        "move the item to the Trash instead" ;;
+    EMPTY)
+      block "BLOCK-TRASH-003" \
+        "option $detail empties the Trash, which cannot be undone" \
+        "move items to the Trash without it; emptying the Trash is the operator's step" ;;
+    *)
+      block "BLOCK-TRASH-003" \
+        "the hook could not read this Trash move (its reader did not run, or the command has too many possible targets to read)" \
+        "split it into smaller commands; if every Trash move is refused this way, restore ${PYTHON3}, or give the operator this command to run (Hook-Blocked → User-Side Handoff)" ;;
+  esac
+}
+
+# record_trash_allow — one row for a Trash move that names anything but plain inside paths. Best
+#   effort: a row that cannot be written never blocks the move.
+record_trash_allow() {
+  local ts digest
+  ts="$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
+  digest="$("$PRINTF" '%s' "$COMMAND_RAW" | "$SHASUM" -a 256 2>/dev/null)" || return 0
+  # shellcheck disable=SC2016  # jq filter — single quotes intentional
+  "$JQ" -n -c --arg ts "$ts" --arg hook "$HOOK_NAME" --arg tool "$TOOL_NAME" --arg note "$TRASH_NOTE" \
+    --arg digest "${digest:0:16}" --arg cwd "$CWD" \
+    '{ts:$ts, hook:$hook, action:"trash-allow", tool:$tool, input_digest:$digest, cwd:$cwd, note:$note}' \
+    2>/dev/null >> "$BLOCK_LOG" || true
+}
 
 # Step 1 — the git subcommand exemption, per segment. A segment whose command word is git
 # (bare or by absolute path) is never judged as a deletion: no step below reads a segment whose
@@ -1312,122 +1589,23 @@ for verb in rm rmdir unlink; do
   fi
 done
 
-# Step 3 — trash invocation detection
-# Absolute-path-aware: also detects /opt/homebrew/bin/trash, /usr/bin/trash, etc., and the
+# Step 3 — a Trash call. Absolute-path-aware: also /opt/homebrew/bin/trash, /usr/bin/trash and the
 # keg-only location the tier-2 suggestion names (TRASH_KEG_DIR, through TRASH_VERB_RE).
-if matches "$TRASH_VERB_RE"; then
-  ensure_cwd_table
-  while IFS="$TAB" read -r tseg token; do
-    [ -z "$token" ] && continue
-    classification=0
-    verdict="$(resolve_and_classify "$token" "$tseg")" || classification="$?"
-    split_verdict "$verdict"; resolved="$RESOLVED"
-    case "$classification" in
-      0)
-        # Inside workspace — approved deletion mechanism, allow
-        :
-        ;;
-      1)
-        memory_verdict="$(memory_arm_verdict "$token")"
-        if [ "$memory_verdict" = "ELIGIBLE" ]; then
-          # auto-memory entry — the EVICT Trash move (MEMORY-STORE ARM); its admission row
-          # is written below, once every operand has been judged
-          MEMORY_ADMISSIONS=$((MEMORY_ADMISSIONS + 1))
-        elif [ "$memory_verdict" = "OUTSIDE-USER-SCOPE" ]; then
-          block "BLOCK-TRASH-003" \
-            "auto-memory entry in a store declared outside user scope is not admitted — the memory-store arm reads autoMemoryDirectory from the operator's user-scope settings only. Path: $resolved" \
-            "evict it through the Hook-Blocked → User-Side Handoff (the operator runs the same command), or the operator declares the store in user-scope settings"
-        else
-          block "BLOCK-TRASH-003" \
-            "deletion outside Claude/ is forbidden — cancel operation. Path: $resolved$(basis_note)" \
-            "all deletions outside ${WORKSPACE_ROOT}/ are blocked; cancel the operation, or set CLAUDE_HOOK_BYPASS=1 only if absolutely intentional"
-        fi
-        ;;
-      2)
-        block "BLOCK-TRASH-003" \
-          "path is unresolvable under strict policy (variable/subshell/backtick token): $token" \
-          "use explicit absolute paths instead of variables/subshells, or set CLAUDE_HOOK_BYPASS=1 only if absolutely intentional"
-        ;;
-      3)
-        block_cwd_unknown "BLOCK-TRASH-003" "$token"
-        ;;
-      4)
-        block_word_unknown "BLOCK-TRASH-003" "$token" "$resolved"
-        ;;
-      5)
-        block_unnormalized "BLOCK-TRASH-003" "$token"
-        ;;
-      *)
-        block_unclassified "BLOCK-TRASH-003" "$token" "$classification"
-        ;;
-    esac
-  done < <(extract_target_tokens "trash")
-  # The target-less limb: a Trash segment that does not name all its targets on its line (no
-  # operand, or its line continues) is refused under the strict policy. A Trash program can act
-  # on what the line does not name (an empty-the-Trash option takes no operand). Judged after the
-  # operands, so it never masks their refusals.
-  if [ -n "$(extract_bare_segments trash)" ]; then  # M-TRASH-BARETRASH
-    block "BLOCK-TRASH-003" \
-      "a Trash invocation that does not name all its targets on its line (no target operand, or the line continues) is unresolvable under strict policy" \
-      "name each target by absolute path on the command's own line, or set CLAUDE_HOOK_BYPASS=1 only if absolutely intentional"
-  fi
-fi
+if matches "$TRASH_VERB_RE"; then trash_gate; fi
 
-# Step 4 — osascript Trash-verb detection
-# Trigger only when osascript invocation contains a Trash-verb pattern
-# Absolute-path-aware: also detects /usr/bin/osascript, etc.
+# Step 4 — a Finder delete, the same move by another route, and the Finder's own way to empty the
+# Trash: `empty trash`, or `empty` alone, which its dictionary says does the same thing. The canonical
+# form drops a bracket inside quotes, so the JavaScript call is matched without its brackets.
+readonly FINDER_EMPTY_RE='[Ee][Mm][Pp][Tt][Yy][[:space:]]+([Tt][Hh][Ee][[:space:]]+)?[Tt][Rr][Aa][Ss][Hh]'
+readonly FINDER_EMPTY_BARE_RE='([Tt][Oo][[:space:]]+|-e[[:space:]]+["'\'']|^[;[:space:]]*)[Ee][Mm][Pp][Tt][Yy][[:space:]]*(["'\''\\]|$)|[.][Ee][Mm][Pp][Tt][Yy]([^[:alnum:]_]|$)'
 if matches "${ANCHOR_PREFIX_BASH}"'osascript([[:space:]]+|$)'; then
   if matches 'delete[[:space:]]+POSIX[[:space:]]+file' || matches 'move[[:space:]]+.*[[:space:]]+to[[:space:]]+trash'; then
-    # Extract POSIX file paths from the AppleScript source.
-    # Pattern: delete POSIX file "/abs/path"
-    # The extractor reads the command as judged (raw quoting, data bodies removed) and carries no segment number, so a relative path
-    # is judged from every directory any change on the line can lead to.
-    ensure_cwd_table
-    while IFS= read -r osa_path; do
-      [ -z "$osa_path" ] && continue
-      classification=0
-      verdict="$(resolve_and_classify "$osa_path")" || classification="$?"
-      split_verdict "$verdict"; resolved="$RESOLVED"
-      case "$classification" in
-        0)
-          # Inside workspace — approved deletion, allow
-          :
-          ;;
-        1)
-          memory_verdict="$(memory_arm_verdict "$osa_path")"
-          if [ "$memory_verdict" = "ELIGIBLE" ]; then
-            # auto-memory entry — the EVICT Trash move (MEMORY-STORE ARM); its admission
-            # row is written below, once every operand has been judged
-            MEMORY_ADMISSIONS=$((MEMORY_ADMISSIONS + 1))
-          elif [ "$memory_verdict" = "OUTSIDE-USER-SCOPE" ]; then
-            block "BLOCK-TRASH-003" \
-              "auto-memory entry in a store declared outside user scope is not admitted — the memory-store arm reads autoMemoryDirectory from the operator's user-scope settings only. Path: $resolved" \
-              "evict it through the Hook-Blocked → User-Side Handoff (the operator runs the same command), or the operator declares the store in user-scope settings"
-          else
-            block "BLOCK-TRASH-003" \
-              "deletion outside Claude/ is forbidden — cancel operation. Path: $resolved$(basis_note)" \
-              "all deletions outside ${WORKSPACE_ROOT}/ are blocked; cancel the operation, or set CLAUDE_HOOK_BYPASS=1 only if absolutely intentional"
-          fi
-          ;;
-        2)
-          block "BLOCK-TRASH-003" \
-            "path is unresolvable under strict policy (variable/subshell/backtick token): $osa_path" \
-            "use explicit absolute paths instead of variables/subshells, or set CLAUDE_HOOK_BYPASS=1 only if absolutely intentional"
-          ;;
-        3)
-          block_cwd_unknown "BLOCK-TRASH-003" "$osa_path"
-          ;;
-        4)
-          block_word_unknown "BLOCK-TRASH-003" "$osa_path" "$resolved"
-          ;;
-        5)
-          block_unnormalized "BLOCK-TRASH-003" "$osa_path"
-          ;;
-        *)
-          block_unclassified "BLOCK-TRASH-003" "$osa_path" "$classification"
-          ;;
-      esac
-    done < <("$PRINTF" '%s' "$COMMAND" | "$GREP" -oE 'POSIX[[:space:]]+file[[:space:]]+"[^"]*"' | "$GREP" -oE '"[^"]*"' | /usr/bin/sed 's/^"//; s/"$//')
+    trash_gate
+  fi
+  if matches "$FINDER_EMPTY_RE" || { matches '[Ff][Ii][Nn][Dd][Ee][Rr]' && matches "$FINDER_EMPTY_BARE_RE"; }; then
+    block "BLOCK-TRASH-003" \
+      "emptying the Trash cannot be undone" \
+      "leave the items in the Trash; emptying it is the operator's step"
   fi
 fi
 
@@ -1453,17 +1631,17 @@ done
 # more); and, after each continued line that carries a `#` anywhere, the lines after it with every
 # continuation among them joined, canonicalized on their own — what the shell runs when that line's
 # backslash ends a comment. A comment that ends in a backslash needs a `#` on its own line, so these
-# comment-aware readings cover every such comment, and more. It refuses a deletion or Trash verb found
-# in any reading, in any spelling the steps above recognise: BLOCK-TRASH-003 for a Trash call or a
-# Finder delete, else BLOCK-TRASH-001. The comment-aware readings are bounded: past CONT_HASH_CAP such
-# lines, or when a reading cannot be made, a command that names a deletion or Trash verb once its
-# backslash-newline pairs are removed is refused unread, and one that names none is not read, because
+# comment-aware readings cover every such comment, and more. It refuses an rm, rmdir or unlink found
+# in any reading, in any spelling the steps above recognise (BLOCK-TRASH-001), and hands a Trash call
+# or a Finder delete found in any reading to trash_gate. The comment-aware readings are bounded: past CONT_HASH_CAP such
+# lines, or when a reading cannot be made, a command that names rm, rmdir or unlink as a word once
+# its backslash-newline pairs are removed is refused unread, one that names only a Trash call or the
+# Finder goes to trash_gate, which reads the whole text, and one that names none is not read, because
 # every reading is cut from that text and none of it can then hold a verb.
-# This decides every continued command; the walk's per-form readings (M-TRASH-RECCONT, -RECWORD and
-# -RECBOTH) stay in place and refuse first where they fire. Judged after every other step, so a
-# refusal of a real target names that target, and before the admission rows below, so a refused
-# command leaves none. Declared over-blocks: every command with a continuation and a deletion or Trash
-# verb in any reading is refused, whatever the shell would join; a `#` that opens no comment (inside a
+# This decides every continued command. Judged after every other step, so a
+# refusal of a real target names that target, and before the row below, so a refused command leaves
+# none. Declared over-blocks: every command with a continuation and an rm, rmdir or unlink in any
+# reading is refused, whatever the shell would join; a `#` that opens no comment (inside a
 # quoted span, or not at a word's start) is read as if it ended one.
 #
 # CONT_JOIN_AWK prints NONE when no line but the last ends in an odd run of backslashes, else JOINED,
@@ -1554,41 +1732,31 @@ fi
 if [ "$CONT_LINE" = 1 ]; then
   COMMAND_JOINED_CMDPOS="$("$PRINTF" '%s' "$COMMAND_JOINED" | /usr/bin/awk -f "$CMDPOS_AWK" 2>/dev/null || "$PRINTF" '%s' "$COMMAND_JOINED")"
   [ -n "$COMMAND_JOINED_CMDPOS" ] || COMMAND_JOINED_CMDPOS="$COMMAND_JOINED"
-  CONT_FOUND="$(cont_verbs "$COMMAND_CMDPOS")"  # M-TRASH-CONTUNJ
+  # As written: Steps 2 to 4 have judged this reading already. Kept so that this step stands on its own.
+  CONT_FOUND="$(cont_verbs "$COMMAND_CMDPOS")"
   CONT_FOUND="${CONT_FOUND}$(cont_verbs "$COMMAND_JOINED_CMDPOS")"  # M-TRASH-CONTJOIN
   CONT_FOUND="${CONT_FOUND}$(cont_comment_readings)"  # M-TRASH-CONTCOMM
   case "$CONT_FOUND" in
-    *trash*)
-      block "BLOCK-TRASH-003" \
-        "a command that carries a line continuation (an odd run of backslashes before a newline) and a Trash call or a Finder delete, as written, with its continuations joined, or read after a continued line that carries a #, is unresolvable under strict policy: the hook does not decide which lines the shell joins" \
-        "write the command on one line, or set CLAUDE_HOOK_BYPASS=1 only if absolutely intentional"
-      ;;
+    *trash*) trash_gate ;;
+    *cap*) if "$GREP" -qE 'trash|osascript' <<<"${COMMAND//"$BS_NL"/}"; then trash_gate; fi ;;
+  esac
+  case "$CONT_FOUND" in
     *rm*)
       block "BLOCK-TRASH-001" \
         "a command that carries a line continuation (an odd run of backslashes before a newline) and an rm, rmdir or unlink invocation, as written, with its continuations joined, or read after a continued line that carries a #, is unresolvable under strict policy: the hook does not decide which lines the shell joins" \
         "write the command on one line, or set CLAUDE_HOOK_BYPASS=1 only if absolutely intentional"
       ;;
     *cap*)
-      if "$GREP" -qE 'trash|osascript' <<<"${COMMAND//"$BS_NL"/}"; then
-        block "BLOCK-TRASH-003" \
-          "a command that carries a line continuation (an odd run of backslashes before a newline), names a Trash call or the Finder, and has more than ${CONT_HASH_CAP} continued lines that carry a # (or one the hook could not read after) is unresolvable under strict policy: the hook reads after at most ${CONT_HASH_CAP} of them" \
+      if "$GREP" -qE '(^|[^A-Za-z])(rm|rmdir|unlink)([^A-Za-z]|$)' <<<"${COMMAND//"$BS_NL"/}"; then
+        block "BLOCK-TRASH-001" \
+          "a command that carries a line continuation (an odd run of backslashes before a newline), names a deletion verb, and has more than ${CONT_HASH_CAP} continued lines that carry a # (or one the hook could not read after) is unresolvable under strict policy: the hook reads after at most ${CONT_HASH_CAP} of them" \
           "write the command on one line, or set CLAUDE_HOOK_BYPASS=1 only if absolutely intentional"
       fi
-      block "BLOCK-TRASH-001" \
-        "a command that carries a line continuation (an odd run of backslashes before a newline), names a deletion verb, and has more than ${CONT_HASH_CAP} continued lines that carry a # (or one the hook could not read after) is unresolvable under strict policy: the hook reads after at most ${CONT_HASH_CAP} of them" \
-        "write the command on one line, or set CLAUDE_HOOK_BYPASS=1 only if absolutely intentional"
       ;;
   esac
 fi
 
-# --- MEMORY-STORE ARM: every admission leaves one row, before the call is allowed ---
-# Written here, after every operand has been judged, so a command refused as a whole leaves
-# no row. A row that cannot be written refuses the admission: the arm never admits silently.
-if [ "$MEMORY_ADMISSIONS" -gt 0 ] && ! record_memory_admissions; then
-  block "BLOCK-TRASH-003" \
-    "the Trash move of an auto-memory entry could not be recorded in the hook's admission log, so it is not admitted — every admission leaves one row" \
-    "restore write access to ${BLOCK_LOG}, or hand the command to the operator (the Hook-Blocked → User-Side Handoff)"
-fi
+case "$TRASH_NOTE" in ''|inside) ;; *) record_trash_allow ;; esac
 
 # No matcher-verb detected — allow
 exit 0

@@ -295,7 +295,7 @@ RE-POINT      reconcile every SURVIVING memory that [[wikilink]]s the just-evict
               precedes drop — drop is the documented fallback, not the default.
 ```
 
-**How EVICT removes the file.** The Trash move EVICT names is performed as `trash '<absolute path to the entry>'`, one entry per operand, written as an explicit absolute path in plain characters, bare or wholly quoted — the only operand form the deletion-containment hook admits; it refuses a variable, a relative path, a `..` component and any character the shell would expand or unescape. The hook admits that move for an entry of the store the operator declares (the `autoMemoryDirectory` value in the operator's user settings) when the entry is a direct `*.md` child other than the `MEMORY.md` index, which EVICT edits rather than removes, and it records each admission in its block log. Every other target outside the workspace root, and every permanent-deletion verb, stays refused. The full predicate is the hook's registry entry (`core/rules/bypass-mode-readiness/block-rm-prefer-trash.md` § Memory-store arm), and why this act is not an irreducible human task is recorded at `core/specs/autonomy-tiers.md` § Irreducible Human Tasks item 8a. An entry the hook does not admit — a store that is not the declared one, such as the runtime's default per-project location, or one declared only in project or local settings — is the case the charter's Hook-Blocked → User-Side Handoff governs: the operator runs the same command, and the post-state verification above applies unchanged. The path this takes is drawn below, under EVICT execution path.
+**How EVICT removes the file.** The Trash move EVICT names is performed as `trash '<absolute path to the entry>'`, one entry per operand. The deletion-containment hook allows it, as it allows every Trash move of something that is not on its protected list, and it leaves one row in its block log for a move outside the workspace. EVICT edits the `MEMORY.md` index and never removes it. Every permanent-deletion verb outside the workspace stays refused. The full rule is the hook's registry entry (`core/rules/bypass-mode-readiness/block-rm-prefer-trash.md` § Trash moves), and why this act is not an irreducible human task is recorded at `core/specs/autonomy-tiers.md` § Irreducible Human Tasks item 8a. If the hook refuses the move, the charter's Hook-Blocked → User-Side Handoff governs: the operator runs the same command, and the post-state verification above applies unchanged. The path this takes is drawn below, under EVICT execution path.
 
 **Archive-disposition rule.** The lifecycle keeps no archive of an evicted entry unless the operator elects one for it: an entry's archive disposition is `none` by default, and `operator-local` where the operator elects it. Under `operator-local` the operator — never the executor — copies the entry to a location of their own, outside the store and outside every git working tree, and EVICT waits for the operator's confirmation that the copy exists; the lifecycle names no such location and the executor writes none. Under either value no phase copies an entry's body, its index line, or its pointer or ledger row to any other surface — not a tracked file, not an issue or a pull request or a comment on either, and not a second file in the store. Two things already do what a hosted archive was meant to do. The rule's durable home is the corpus, which VERIFY-CORPUS confirms before anything is removed. And EVICT moves the entry to the Trash rather than deleting it, so an eviction made in error is undone by restoring the entry and re-adding its index line, which is re-derivable from the restored entry and its tie. That recovery lasts until the Trash is emptied and no longer; after that the corpus encoding is the only copy, by design — which is why the operator may elect a copy for an entry whose prior wording they want kept.
 
@@ -312,7 +312,7 @@ RE-POINT      reconcile every SURVIVING memory that [[wikilink]]s the just-evict
 #### EVICT execution path {#evict-execution-path}
 <!-- design-artifact: flow-class=agent-process; name=evict-execution-path; depicts=core/disciplines/knowledge-architecture.md,core/hooks/block-rm-prefer-trash.sh -->
 
-The route the EVICT step takes from the executor's Trash command to its post-state check: the hook's admission is the gate, and an entry it does not admit goes to the operator through the handoff.
+The route the EVICT step takes from the executor's Trash command to its post-state check: the hook's verdict is the gate, and a move it refuses goes to the operator through the handoff.
 
 ```mermaid
 flowchart TD
@@ -322,18 +322,15 @@ flowchart TD
         e4[Remove the MEMORY.md index line; retire the pointer or ledger row]
         e5{Post-state: file, index line and pointer all absent?}
     end
-    subgraph HOOK[block-rm-prefer-trash — memory-store arm]
-        h1{Direct .md entry of the declared store, not the index, not a directory?}
-        h2{One admission row written to the block log?}
+    subgraph HOOK[block-rm-prefer-trash — Trash moves]
+        h1{Target on the protected list, or not judged?}
     end
     subgraph OPS[Operator]
         o1[[Run the handed-off trash command]]
     end
     e1 --> h1
-    h1 -->|admitted| h2
-    h1 -->|refused| e6
-    h2 -->|yes| t1[/Entry moved to Trash/]
-    h2 -->|no| e6
+    h1 -->|no| t1[/Entry moved to Trash/]
+    h1 -->|yes| e6
     e6 --> o1
     o1 --> t1
     t1 --> e4
@@ -346,7 +343,7 @@ flowchart TD
     classDef risk fill:#F8D7DA,stroke:#DC3545,color:#721C24;
     class e1,e4,e6 automated;
     class o1 human;
-    class h1,h2,e5 gate;
+    class h1,e5 gate;
 ```
 
 ### Trigger + audit {#trigger-and-audit}
