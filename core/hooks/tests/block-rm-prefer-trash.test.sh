@@ -1,4 +1,5 @@
 #!/bin/bash
+# <!-- repo-integrity: allow-memory-ref -->  the suite names the ~/.claude/memory folder the hook guards.
 # tests/block-rm-prefer-trash.test.sh — synthetic Bash-tool payload tests
 # for block-rm-prefer-trash.sh. Covers BLOCK-TRASH-001..003 ACs, the Trash moves
 # that go through and the protected list that does not (TM-*), the wording of an rm
@@ -1327,6 +1328,7 @@ tm_no "PROT a home folder inside a brace word" 'trash {~/.ssh/x,/tmp/y}'
 tm_no "PROT a brace word in a loop" 'for f in {~/.ssh/x,/tmp/y}; do trash "$f"; done'
 tm_no "PROT a program named by =" 'trash =ls'
 tm_no "PROT a brace word on an unset name, which bash joins to it" 'trash ~/$D{a,b}'
+tm_no "PROT the same with letters after the brace word" 'trash ~/$D{-e,a}hooks'
 tm_no "PROT a value cut short" 'D=~/.ssh/x; trash "${D%/*}"'
 tm_no "PROT a brace range" 'trash ~/.claude/hook{s..s}/x.sh'
 tm_no "PROT a glob in the folder's name" 'trash ~/.ss*/id_x'
@@ -1384,6 +1386,7 @@ tm_no "EMPTY the option beside a file" 'trash -e /tmp/x' "$TM_EMPTY"
 tm_no "EMPTY the secure option" 'trash -s' "$TM_EMPTY"
 tm_no "EMPTY the secure long option" 'trash --secure-empty' "$TM_EMPTY"
 tm_no "EMPTY the secure option without its question, beside a file" 'trash -sy /tmp/x' "$TM_EMPTY"
+tm_no "EMPTY the secure option with its question answered by a pipe" 'yes | trash -s /tmp/x' "$TM_EMPTY"
 tm_no "EMPTY the same as two options" 'trash -s -y /tmp/x' "$TM_EMPTY"
 tm_no "EMPTY the option in a long cluster" 'trash -vvvey' "$TM_EMPTY"
 tm_no "EMPTY a quoted option" 'trash "-e"' "$TM_EMPTY"

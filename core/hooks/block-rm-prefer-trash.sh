@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# <!-- repo-integrity: allow-memory-ref -->  the protected list names the ~/.claude/memory folder it guards.
 # block-rm-prefer-trash.sh — PreToolUse hook enforcing workspace deletion containment
 # and Trash-redirect convention.
 # hook-owner: core/rules/bypass-mode-readiness/block-rm-prefer-trash.md
@@ -1393,18 +1394,22 @@ def braces(s):
         a, b = (int(a), int(b)) if number else (ord(a[-1]), ord(b[-1]))
         if abs(a - b) > LIMIT: say("LONG")
         items = [str(n) if number else chr(n) for n in range(min(a, b), max(a, b) + 1)]
-    before = s[:m.start()]
-    got = [y for x in items for y in braces(before + x + s[m.end():])]
-    if JOIN in before: got += [y for x in items for y in braces(before[:before.rindex(JOIN)] + re.sub(r"^\w+", "", x) + s[m.end():])]
+    got = [y for x in items for y in braces(s[:m.start()] + x + s[m.end():])]
     if len(got) > LIMIT: say("LONG")
     return got
+
+def joined(s):
+    """Each length of the letters after JOIN that bash can take into the name before it."""
+    if JOIN not in s: return [s]
+    a, b = s.split(JOIN, 1)
+    return [a + z for k in range(re.match(r"\w*", b).end() + 1) for z in joined(b[k:])]
 
 def spread(word):
     """Every word a word becomes, and whether a piece of it could not be read. Braces open before ~ does."""
     reads, bad = expand(word); got = []
     loose = [t for k, t, quoted in word if k == "lit" and not quoted]
     if (JOIN, False) in [p[1:] for p in word]: reads += expand([p for n, p in enumerate(word) if word[n + 1:n + 2] != [("lit", JOIN, False)]])[0]
-    for s in (y.replace(JOIN, "") for r in reads for y in braces(r)):
+    for s in (z for r in reads for y in braces(r) for z in joined(y)):
         got.append(s); name, slash, rest = s[1:].partition("/")
         if s[:1] == "~" and "~" in loose: got += [t + slash + rest for t in tilde(name)]
         if s[:1] == "=" and "=" in loose:  # zsh reads =name as the program of that name
@@ -1499,9 +1504,9 @@ for m in re.finditer(r"(?:^|(?<=[\s;&|({`\"]))\\?(?:[^\s;&|()\"]*/)?trash(?=[\s;
         got = [f for f in got if f not in flags]
         if got: ops += 1; judge(got)
         if plain(w) == "{}": unread_any = True
-    # One Trash program empties with -e or -s, and -y skips its question. In another, -s beside a file is harmless.
+    # One Trash program empties with -e or -s, and -y, a pipe or a redirect can answer its question. In another, -s beside a file is harmless.
     if "e" in letters: say("EMPTY", "-e")
-    if "s" in letters and (not ops or "y" in letters): say("EMPTY", "-s")
+    if "s" in letters and (not ops or "y" in letters or re.search("[|<]", text)): say("EMPTY", "-s")
     if not ops: unread_any = True
 
 for m in re.finditer(r"POSIX\s+file\s+\\?\"", text):
