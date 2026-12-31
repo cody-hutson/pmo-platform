@@ -8,6 +8,8 @@ Corpus-level digest grouped by version family. Per-version 3-5 line summary. App
 
 ## Knowledge Corpus
 
+### v7.10 (2026-12-31) — The guards keep your own hooks, and fit an install with one organization
+
 ### v7.09 (2026-12-28) — An organization can now end, move its work, and leave with its records
 
 ### v7.08 (2026-12-25) — Release-plan checks that never compared a result now fail

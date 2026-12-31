@@ -21,6 +21,12 @@ forward, never backfilled.
 
 ## [Unreleased]
 
+## [v7.10] - 2026-12-31
+
+The platform's guards now fit an install with one organization, keep your own hooks, and watch more files and names.
+
+[Full notes](release/releases/notes/v7.10_RELEASE_NOTES.md) · [Release](https://github.com/cody-hutson/pmo-platform/releases/tag/v7.10)
+
 ## [v7.09] - 2026-12-28
 
 You can now end an organization, move its work to another one, export its records, and dispose of its files.
