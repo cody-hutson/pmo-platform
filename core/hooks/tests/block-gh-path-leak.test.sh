@@ -319,7 +319,7 @@ planted "[reader-line:planted]"   "gh issue comment 5${NEXT}  --body${NEXT}    \
 
 passes "[family-1:clean]"         "gh issue edit 5 --body \"${CLEAN_TEXT}\""
 passes "[family-2:clean]"         "gh project item-create 1 --owner o --title T --body \"${CLEAN_TEXT}\""
-passes "[family-3:clean]"         "gh release create v1 --notes \"${CLEAN_TEXT}\""
+passes "[family-3:clean]"         "gh release create v1 -p --notes \"${CLEAN_TEXT}\""
 passes "[held-item-1:clean]"      "gh issue close 5 --comment \"${CLEAN_TEXT}\""
 passes "[held-item-2:clean]"      "gh project item-edit --id I --field-id F --text \"${CLEAN_TEXT}\""
 passes "[sibling-1:clean]"        "gh issue reopen 5 -c \"${CLEAN_TEXT}\""

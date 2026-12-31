@@ -1006,6 +1006,76 @@ form "[family-1:clean-2-twin] 5 → SEG-002" "$(p_bash "$BRACED")" enforce 2 "$F
 form "[family-1:clean-2-twin] 6 → SEG-002" \
   "$(p_bash "gh issue edit 5 ${PUB} --add-label x; bash <<< \"gh issue comment 5 ${PUB} --body ${NDL}\"")" enforce 2 "$F_SEG2"
 
+# The early exit is only for a call whose own words show that it posts no text. post wants the call
+# judged as a post; bare_call wants it to leave early, without output. @PUB@ is the public tracker's
+# flag, @T@ a text and @P@ the planted one. The commands stand in single quotes, so that nothing in
+# them is expanded here.
+words_cmd()  { local c="$1"; c="${c//@PUB@/$PUB}"; c="${c//@T@/$CLEAN_TEXT}"; W_CMD="${c//@P@/$NLINE}"; }
+post()       { words_cmd "$3"; form "[$1:clean-2-twin] $2 → ${4:-SEG-002}" "$(p_bash "$W_CMD")" enforce 2 "BLOCK-SCOPE-${4:-SEG-002}\\] BLOCKED"; }
+bare_call()  { words_cmd "$2"; form "[words:clean-2] $1 → allow, no output" "$(p_bash "$W_CMD")" enforce 0 quiet; }
+
+post words-1 1  'set -- bug --body "@T@"; gh issue edit 5 @PUB@ --add-label "$@"'
+post words-1 2  'ARGS=(bug --body "@T@"); gh issue edit 5 @PUB@ --add-label "${ARGS[@]}"'
+post words-1 3  'gh issue edit 5 @PUB@ --add-label "${ARGS[@]}"'
+post words-1 4  'set -- bug --body "@T@"; gh issue edit 5 @PUB@ --add-label="$@"'
+post words-1 5  'set -- completed --comment "@T@"; gh issue close 5 @PUB@ --reason "$@"'
+post words-1 6  'set -- main --notes "@T@"; gh release edit v1 @PUB@ --target "$@"'
+post words-1 7  'set -- F --text "@T@"; gh project item-edit --id I --field-id "$@"' SEG-001
+post words-1 8  'set -- bug --body "@T@"; gh issue edit 5 @PUB@ --add-label "${V:-$@}"'
+post words-1 9  'A=(bug --body "@T@"); p="A[@]"; gh issue edit 5 @PUB@ --add-label "${!p}"'
+post words-1 10 's="bug --body generic"; gh issue edit 5 @PUB@ --add-label "${=s}"'
+post words-1 11 's="bug --body generic"; gh issue edit 5 @PUB@ --add-label "$=s"'
+post words-1 12 'l="$(cat list.txt)"; gh issue edit 5 @PUB@ --add-label "${(f)l}"'
+post words-1 13 's="bug --body generic"; gh issue edit 5 @PUB@ --add-label "${(s: :)s}"'
+post words-1 14 's="bug --body generic"; gh issue edit 5 @PUB@ --add-label "${(z)s}"'
+post words-1 15 'A=(bug --body "@T@"); p="A[@]"; gh issue edit 5 @PUB@ --add-label "${(P)p}"'
+
+post words-1 16 'gh issue edit 5 @PUB@ --add-label "$((N + 1))"'
+
+post words-2 1  'IFS=,; F="2,--body,generic"; gh issue edit 5 @PUB@ --add-label $F'
+post words-2 2  'V=x; V+=" --body generic"; gh issue edit 5 @PUB@ --add-label $V'
+post words-2 3  'V=x; printf -v V "%s" "x --body generic"; gh issue edit 5 @PUB@ --add-label $V'
+post words-2 4  'V="x --body generic"; false && V=x; gh issue edit 5 @PUB@ --add-label $V'
+
+post words-3 1  'V=7; printf -v V "%s" "--body=@T@"; gh issue edit 5 @PUB@ --add-label x "$V"'
+post words-3 2  'V="--body=@T@"; false && V=7; gh issue edit 5 @PUB@ --add-label x "$V"'
+post words-3 3  'V="--body=@T@"; declare -n W=V; gh issue edit 5 @PUB@ --add-label x "$W"'
+post words-3 4  'F=add-label; printf -v F body; gh issue edit 5 @PUB@ "--$F" "@T@"'
+post words-3 5  'F=add-label; printf -v F body; gh issue edit 5 @PUB@ "--$F=@T@"'
+post words-3 6  'F=reason; printf -v F comment; gh issue close 5 @PUB@ "--$F" "@T@"'
+post words-3 7  'F="add-label=x"; printf -v F "body=generic"; gh issue edit 5 @PUB@ "--$F"'
+post words-3 8  "gh issue edit 5 @PUB@ --add-label x \$'\\x2d\\x2dbody=@T@'"
+post words-3 9  'V=7; gh issue edit 5 @PUB@ --add-label x "a=$V"'
+
+post words-4 1  'A=(bug --body "@T@"); gh issue edit 5 @PUB@ --add-label "$A[@]"'
+post words-4 2  'A=(bug --body "@T@"); gh issue edit 5 @PUB@ --add-label "${A}[@]"'
+post words-4 3  'A=(bug --body "@T@"); gh issue edit 5 @PUB@ --add-label "$A\'$'\n''[@]"'
+post words-4 4  'gh issue edit 5 @PUB@ --add-label "$Aé[@]"'
+LONG_NAME="$(printf 'A%.0s' {1..300})"
+post words-4 5  "gh issue edit 5 @PUB@ --add-label \"\$${LONG_NAME}[@]\""
+
+post words-5 1  'gh issue edit 5 @PUB@ --add-label x y(N) --body "@T@"'
+post words-5 2  'gh issue edit 5 @PUB@ --add-label x y(N) --body "@P@"'
+post words-5 3  'gh issue comment 5 @PUB@ y(N) --body "@P@"'
+post words-5 4  'A=(gh issue edit 5 @PUB@ --add-label x); "${A[@]}" --body "@T@"'
+
+post words-6 1  'echo "5 --body generic" | xargs gh issue edit @PUB@ --add-label x'
+
+bare_call 1  'A=x; gh issue edit 5 @PUB@ --add-label "$A"'
+bare_call 2  'gh issue edit 5 @PUB@ --add-label="${A}" --milestone "v${M}.0"'
+bare_call 3  'gh issue edit 5 @PUB@ --add-label "$1" --milestone "${2}"'
+bare_call 4  'gh issue edit 5 @PUB@ --add-label "$*"'
+bare_call 5  'gh issue edit 5 @PUB@ --milestone "$(date +%Y)"'
+bare_call 6  'R=owner/public-repo; gh issue edit 5 --repo "$R" --remove-milestone'
+bare_call 7  'gh issue edit 5 --repo "$R" --remove-milestone'
+bare_call 8  "gh issue edit 5 @PUB@ --add-label 'US\$' --remove-label \"US\\\$\""
+bare_call 9  'gh issue edit 5 @PUB@ --add-label x >/dev/null 2>&1'
+bare_call 10 'if gh issue edit 5 @PUB@ --add-label x; then echo ok; fi'
+bare_call 11 'out=$(gh issue edit 5 @PUB@ --add-label x)'
+bare_call 12 'gh issue close 5 @PUB@ --reason "not planned"'
+bare_call 13 '(gh issue edit 5 @PUB@ --add-label x)'
+bare_call 14 'gh issue edit 5 @PUB@ --milestone "`date +%Y`"'
+
 state_world closed
 form "[order] a closed organization's tracker, a call that posts no text → allow" "$(p_bash "gh issue edit 5 ${PRIV} --add-label x")" enforce 0
 form "[order] a closed organization's tracker, the same call with text → SEG-008" \
@@ -1021,7 +1091,7 @@ form "[family-2:clean] 3 → SEG-001" "$(p_bash "gh project item-add 1 --owner o
 
 form "[family-3:planted] 1 → SEG-004 (warn)" "$(p_bash "gh release create v1 ${PUB} -p --notes \"${NLINE}\"")" warn 2 "$F_SEG4"
 form "[family-3:planted] 2 → SEG-004 (warn)" "$(p_bash "gh release create v1 ${PUB} --notes-file ${WORK}/needle.md")" warn 2 "$F_SEG4"
-form "[family-3:clean] → allow" "$(p_bash "gh release create v1 ${PUB} --notes \"${CLEAN_TEXT}\"")" enforce 0
+form "[family-3:clean] → allow" "$(p_bash "gh release create v1 ${PUB} -p --notes \"${CLEAN_TEXT}\"")" enforce 0
 form "[family-3:clean-2-twin] → SEG-002" "$(p_bash "gh release create v1 ${PUB} --notes \"\$BODY\"")" enforce 2 "$F_SEG2"
 
 form "[held-item-1:planted] 1 → SEG-004 (warn)" "$(p_bash "gh issue close 5 ${PUB} --comment \"${NLINE}\"")" warn 2 "$F_SEG4"

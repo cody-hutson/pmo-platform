@@ -498,10 +498,9 @@ function lex_tilde(    e) {
   while (P <= SL && substr(S, P, 1) != "/" && !index(META, substr(S, P, 1))) P++
   W_r = 0
 }
-# W_x: 1 when the word holds an unquoted expansion, 2 when it holds an unquoted { * ? or [. Either
-# can make several words of one. W_at: where the word starts.
+# W_at: where the word starts.
 function lex_word(    start, c, seg, e, aeq) {
-  start = P; W_v = ""; W_r = 1; W_u = 0; W_q = 0; W_catn = 0; W_hdn = 0; W_asg = 0; W_x = 0; W_at = P
+  start = P; W_v = ""; W_r = 1; W_u = 0; W_q = 0; W_catn = 0; W_hdn = 0; W_asg = 0; W_at = P
   aeq = 0
   if (match(substr(S, P, 256), /^[A-Za-z_][A-Za-z0-9_]*=/)) { W_asg = RLENGTH; aeq = P + RLENGTH }
   if (substr(S, P, 1) == "~") lex_tilde()
@@ -521,9 +520,8 @@ function lex_word(    start, c, seg, e, aeq) {
       W_v = W_v substr(S, P + 1, e - P - 1); P = e + 1; seg = P; continue
     }
     if (c == DQ) { flush(seg); W_q = 1; P++; lex_dq(); if (LEXFAIL) { P = SL + 1; return } seg = P; continue }
-    if (c == "$") { flush(seg); if (!W_x) W_x = 1; lex_dollar(0); if (LEXFAIL) return; seg = P; continue }
-    if (c == BQ) { flush(seg); if (!W_x) W_x = 1; lex_backtick(); if (LEXFAIL) return; seg = P; continue }
-    if (index("{*?[", c)) W_x = 2
+    if (c == "$") { flush(seg); lex_dollar(0); if (LEXFAIL) return; seg = P; continue }
+    if (c == BQ) { flush(seg); lex_backtick(); if (LEXFAIL) return; seg = P; continue }
     P++
   }
   flush(seg)
@@ -543,7 +541,7 @@ function store_word(    i) {
   }
   if (W_raw ~ /^[0-9]+$/ && (substr(S, P, 1) == "<" || substr(S, P, 1) == ">")) return
   NW++; CW_v[NW] = W_v; CW_r[NW] = W_r; CW_u[NW] = W_u; CW_q[NW] = W_q; CW_raw[NW] = W_raw
-  CW_asg[NW] = W_asg; CW_hdn[NW] = W_hdn; CW_catn[NW] = W_catn; CW_x[NW] = W_x; CW_at[NW] = W_at
+  CW_asg[NW] = W_asg; CW_hdn[NW] = W_hdn; CW_catn[NW] = W_catn; CW_at[NW] = W_at
   for (i = 1; i <= W_catn; i++) CW_cat[NW, i] = W_cat[i]
 }
 function set_redir(op) { PEND_OP = op }
@@ -581,10 +579,34 @@ function add_written(p) { if (p != "") { WRITTEN[p] = 1; if (p in HDATTR) delete
 function add_attr(p, mode) { if (p != "") { HDATTR[p] = mode; WRITTEN[p] = 1 } }
 
 # ---- a call that posts no text ----
-# one_word: word k stays one word when the shell has expanded it.
-function one_word(k) {
-  if (CW_x[k] == 2) return 0
-  return (!CW_x[k] || (plain(k) && CW_v[k] !~ /[ \t\n*?[]/))
+# shown: word k, as written, holds nothing but what is named here, so it is one word whatever its
+# variables hold. Its first n characters are literal text. After them, and only inside double quotes,
+# it may hold $NAME, ${NAME}, a numbered parameter, $* and a command substitution, each followed by a
+# character that cannot belong to it. A character outside quotes is one that cannot split the word.
+function shown(k, n,    p, q, e, c, dq) {
+  p = CW_at[k]; e = p + length(CW_raw[k]); n += p; dq = 0
+  while (p < e) {
+    c = substr(S, p, 1); q = p + 1
+    if (c == BSL) q++
+    else if (c == DQ) dq = !dq
+    else if (c == SQ && !dq) q = skip_sq(q) + 1
+    else if (c == "$" || c == BQ) {
+      if (!dq || p < n) return 0
+      if (c == BQ) q = skip_bq(q) + 1
+      else if (match(substr(S, p, 256), /^\$([A-Za-z_][A-Za-z0-9_]*|[0-9]+|\*|\{([A-Za-z_][A-Za-z0-9_]*|[0-9]+)\})/) && RLENGTH < 256) q = p + RLENGTH
+      else if (substr(S, q, 1) == "(" && substr(S, q + 1, 1) != "(") q = cap_paren(q + 1) + 1
+      else return 0
+      if (substr(S, q, 1) !~ /[ -Z\]-~]/) return 0
+    }
+    else if (!dq && c ~ /[ -~]/ && c !~ /[A-Za-z0-9_.\/:,@%+=-]/) return 0
+    p = q
+  }
+  return 1
+}
+# ends_call: a command can end at sep, and the words stand in a command, not in a list or a pattern.
+function ends_call(sep) {
+  if (GRP_LIST[GDEPTH]) return 0
+  return (sep == "" || sep == NL || sep == ";" || sep == "&" || sep == "&&" || sep == "||" || sep == "|" || sep == ")")
 }
 # bare: the command words from word g stand plainly on one line, as a pattern over the raw text
 # sees them.
@@ -596,22 +618,21 @@ function bare(g) {
 function no_text(j, vals, bools,    v, eq, f) {
   if (MODE == "scan") return 0
   for (f = 1; j <= NW; j++) {
-    v = CW_v[j]
-    if (!one_word(j)) return 0
-    if (substr(v, 1, 1) != "-") { if (!plain(j) || v == "") return 0; continue }
+    v = CW_v[j]; eq = (substr(v, 1, 1) == "-") ? index(CW_raw[j], "=") : 0
+    if (!shown(j, eq ? eq : length(CW_raw[j]))) return 0
+    if (substr(v, 1, 1) != "-") { if (v == "") return 0; continue }
     if (CW_raw[j] !~ /^[\042\047]?-/) return 0
-    eq = index(v, "=")
-    if (eq > 0) v = substr(v, 1, eq - 1); else if (!plain(j)) return 0
+    if (eq) v = substr(v, 1, index(v, "=") - 1)
     if (v != "-R" && v != "--repo") f = 2
     if (index(bools, " " v " ")) continue
     if (!index(vals, " " v " ")) return 0
-    if (eq > 0) { if (substr(v, 1, 2) != "--") return 0; continue }
-    if (++j > NW || !one_word(j)) return 0
+    if (eq) { if (substr(v, 1, 2) != "--") return 0; continue }
+    if (++j > NW || !shown(j, 0)) return 0
   }
   return f
 }
 
-function finish_cmd(sep,    c, k, cw, cb, nf, hdsrc, teeapp, p, op, g, fam, sub1, thiscathd) {
+function finish_cmd(sep,    c, k, cw, cb, nf, hdsrc, teeapp, p, op, g, fam, sub1, thiscathd, own) {
   PEND_OP = ""
   PIPED = (LAST_SEP == "|")
   if (NW == 0 && NRD == 0 && CMD_HD == 0) {
@@ -658,17 +679,18 @@ function finish_cmd(sep,    c, k, cw, cb, nf, hdsrc, teeapp, p, op, g, fam, sub1
     if (CW_q[g] || !plain(g)) continue
     if (CW_v[g] != "gh" && CW_v[g] !~ /\/gh$/) continue
     fam = CW_v[g + 1]; sub1 = (g + 2 <= NW) ? CW_v[g + 2] : ""
+    own = (g == c && ends_call(sep) && bare(g))
     if ((fam == "issue" || fam == "pr") && (sub1 == "create" || sub1 == "new" || sub1 == "edit" || sub1 == "comment" || sub1 == "close" || sub1 == "reopen")) {
-      emit_post(g == c && bare(g) && ((sub1 == "edit" && no_text(g + 3, NT_EDIT_V, NT_EDIT_B) == 2) || ((sub1 == "close" || sub1 == "reopen") && no_text(g + 3, NT_CLOSE_V, NT_CLOSE_B) > 0)))
+      emit_post(own && ((sub1 == "edit" && no_text(g + 3, NT_EDIT_V, NT_EDIT_B) == 2) || ((sub1 == "close" || sub1 == "reopen") && no_text(g + 3, NT_CLOSE_V, NT_CLOSE_B) > 0)))
       parse_issue(g + 3, sub1); break
     }
     if (fam == "api") { emit_post(0); parse_api(g + 2); break }
     if (fam == "project" && (sub1 == "item-create" || sub1 == "item-add" || sub1 == "item-edit")) {
-      emit_post(g == c && bare(g) && sub1 == "item-edit" && no_text(g + 3, NT_ITEM_V, NT_ITEM_B) == 2)
+      emit_post(own && sub1 == "item-edit" && no_text(g + 3, NT_ITEM_V, NT_ITEM_B) == 2)
       parse_project(g + 3); break
     }
     if (fam == "release" && (sub1 == "create" || sub1 == "new" || sub1 == "edit")) {
-      emit_post(g == c && bare(g) && sub1 == "edit" && no_text(g + 3, NT_REL_V, NT_REL_B) == 2)
+      emit_post(own && sub1 == "edit" && no_text(g + 3, NT_REL_V, NT_REL_B) == 2)
       parse_release(g + 3); break
     }
   }
@@ -831,12 +853,12 @@ function read_heredocs(    i) {
 function procsub(    e, body) {
   e = cap_paren(P); if (e == 0) { LEXFAIL = 1; P = SL + 1; return }
   body = substr(S, P, e - P)
-  W_raw = substr(S, P - 2, e - P + 3); P = e + 1
-  W_v = ""; W_r = 0; W_u = 1; W_q = 0; W_catn = 0; W_hdn = 0; W_asg = 0; W_x = 1; W_at = P
+  W_raw = substr(S, P - 2, e - P + 3); W_at = P - 2; P = e + 1
+  W_v = ""; W_r = 0; W_u = 1; W_q = 0; W_catn = 0; W_hdn = 0; W_asg = 0
   if (wants_descent(body)) emit_nested(body, MODE)
   store_word()
 }
-function run(s,    c, c2, c3) {
+function run(s,    c, c2, c3, e) {
   S = s; SL = length(s); P = 1
   reset_cmd(); GDEPTH = 0; PH_N = 0; LAST_SEP = ""; PREV_CAT_HD = 0; LEXFAIL = 0; HD_STRIP = 0
   while (P <= SL) {
@@ -858,7 +880,7 @@ function run(s,    c, c2, c3) {
       if (c2 == "&") { P += 2; finish_cmd("|"); continue }
       P++; finish_cmd("|"); continue
     }
-    if (c == "(") { P++; finish_cmd("("); GDEPTH++; GRP_ASG[GDEPTH] = ""; GRP_CD[GDEPTH] = 0; continue }
+    if (c == "(") { e = !wordstart(P); P++; finish_cmd("("); GDEPTH++; GRP_ASG[GDEPTH] = ""; GRP_CD[GDEPTH] = 0; GRP_LIST[GDEPTH] = e; continue }
     if (c == ")") { P++; finish_cmd(")"); close_group(); continue }
     if (c == "<") {
       c2 = substr(S, P + 1, 1)
