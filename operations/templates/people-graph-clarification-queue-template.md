@@ -11,7 +11,7 @@ generated_by: release-pipeline v4.06
 reviewer: N/A
 canon: PMBOK 7 §Stakeholder Performance Domain
 canon_compat: none
-version: "v7.07"
+version: "v7.10"
 supersedes: N/A
 superseded_by: N/A
 ---
