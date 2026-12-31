@@ -122,7 +122,7 @@ Re-homing the `PreToolUse` object into your **user-scope** settings file puts th
 bash ~/Claude/pmo-platform/docs/scripts/setup-workspace.sh --rehome-hook-wiring
 ```
 
-Preview first with `--dry-run` on the same command. The preview names every entry it would keep that isn't the platform's, names every platform entry it would remove or reset, and changes nothing. For a workspace in another folder, add `--workspace-root <folder>`. If the platform's copy isn't at `~/Claude/pmo-platform`, start the script from where it is and add `--source-repo <folder>`.
+Preview first with `--dry-run` on the same command. The preview names every entry it would keep that isn't the platform's, names every platform entry it would remove or reset, and changes nothing. For a workspace in another folder, add `--workspace-root` with the folder's full path. If the platform's copy isn't at `~/Claude/pmo-platform`, start the script from where it is and add `--source-repo` with that folder's full path.
 
 **Order this AFTER reconciling your script allowlist.** The command turns enforcement **on** for sessions that previously had none, so any gap between the paths your tooling invokes and the entries in the allowlist becomes a live block rather than a latent one. Bring the allowlist current first (§ 3.5, `./update.sh --surfaces-only`), then re-home.
 
