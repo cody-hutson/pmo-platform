@@ -22,7 +22,7 @@ Names used here: "the wiring step" is `setup-workspace.sh --rehome-hook-wiring`.
 | **Bump Class** | minor, provisional v7.10; shown to the operator at Stage 9 |
 | **Date Created** | 2026-12-28 (Monday, UTC) |
 | **Release Manager** | Agent-assisted (release-hub) |
-| **Status** | Plan approved, scope locked at the Collective Review on 2026-12-28 (UTC). Engineering starts with this file |
+| **Status** | Plan approved, scope locked at the Collective Review on 2026-12-28 (UTC). All seven cards are built; what testing and QA find is in § Deviation Log |
 | **Branch** | `release/guards-fit-a-single-organization` |
 | **PR** | one, opened as a draft before the first test arms are pushed |
 | **Milestone** | `guards-fit-a-single-organization` (milestone 472, epic #9279) |
@@ -33,7 +33,7 @@ Names used here: "the wiring step" is `setup-workspace.sh --rehome-hook-wiring`.
 
 ## Summary
 
-- **Scope.** Seven cards, 36 raw points, 41 effective, 44 different files, this plan not counted. One of the files is conditional.
+- **Scope.** Seven cards, 36 raw points, 41 effective, 44 different files, this plan not counted. One of them was conditional and is not taken (DEV-12), so 43 change.
 - **Order.** Commit 0, then #9934, #9931, #9929, #9791, #9793, #9794, #9979. One branch, one writer at a time, one pull request, one merge.
 - **One dependency inside the release:** #9793 before #9794.
 - **Operator gates left:** Stage 9 GO and Stage 12 Execute, asked separately. Two new decision records are separate questions at Stage 9.
@@ -329,7 +329,7 @@ No card needs `core/governance/OPERATIONS.md`, a `CLAUDE.md` or `RELEASE_PROTOCO
 | R2 | **The wiring step removes or keeps the wrong entry.** It cannot always tell an entry the platform dropped from one the operator added | Medium · High | The step takes out only an entry the template has or that it saved on an earlier run. When in doubt it keeps the entry and names it. AC-2 and AC-5 are the arms | #9934 Stage 6 |
 | R3 | **A test touches the real home folder.** The wiring suite sets no home or config folder today | Medium · High | Isolation is the first commit of wave 1. That suite runs in CI only. Nobody runs the wiring step on a real install | #9934 Stage 6 |
 | R4 | **The clock goes quiet when it should not.** A count that cannot be read is taken as "one organization" | Low · High | Unreadable is not one. The arm OX-17 covers every count that cannot be read | #9931 Stage 6 |
-| R5 | **The end of the shakedown has to be readable from the repository** (rule W2), and an install's own answer is not | Settled | The new decision record states the exception and its limits. It stays `Proposed` until the operator accepts it. Without that, the commits that hold only this answer come out before the merge: a later correction of the record's text if there is one, then `d05f6b498`, then `2460f7182` | #9931; operator |
+| R5 | **The end of the shakedown has to be readable from the repository** (rule W2), and an install's own answer is not | Settled | The new decision record states the exception and its limits. It stays `Proposed` until the operator accepts it. Without that, the commits that hold only this answer come out before the merge: `65f52bf9d`, then `d05f6b498`, then `2460f7182` | #9931; operator |
 | R6 | **A filing guard stops ordinary posts.** The scope guard always blocks a high-confidence match, so a wider gate has a wider cost | Medium · Medium | A clean arm beside every planted one, in the same shape | #9793 Stage 6 |
 | R7 | **The credential hook refuses harmless work at once.** It has no warn setting | Medium · Medium | A harmless form beside each new refusal, and today's harmless arms kept unchanged | #9979 Stage 6 |
 | R8 | Fell away. No early exit is built, because the unchanged write guard already meets the limit | — | — | #9929 |
@@ -538,7 +538,7 @@ The Commit 0 comment on #9998 records the re-verify: the tag read, the next free
 |---|---|---|
 | Before the merge | Revert the card's commits on the branch. #9794 comes out before #9793. Later waves are tested again | CHEAP |
 | After the merge | A revert pull request, a deploy and a hook refresh. The version tag stays and the rollback is recorded | MODERATE |
-| The operator declines a new decision record at Stage 9 | The record, its line on the older record and the code that rests on it come out before the merge: the second commit of wave 2 for #9931, two files and the forms they cover for #9793 | CHEAP |
+| The operator declines a new decision record at Stage 9 | The record, its line on the older record and the code that rests on it come out before the merge: for #9931 the three commits that R5 names; for #9793 two files, the early exit, and the forms that the older record does not cover. The second is an edit of its own, not a revert, and is tested again | CHEAP |
 | One card is wrong after the merge | #9934, #9931, #9929, #9979 and #9791 can each be reverted alone; the generated page is built again for #9929 and #9979. #9793 and #9794 go together | MODERATE |
 | After an operator ran the new wiring step | Put back the copy the step named | CHEAP |
 | After an operator built the longer protection list | Build it again with the older generator. The names it held stay in the operator's own files, never in the repository | CHEAP |
@@ -588,10 +588,72 @@ No schema migration and no new scheduled task. One skill deploy: `ppm-agent`.
 | DEV-11 | 5, 6 | #9929: D-1 is now option A3. The guard starts fewer programs on the same path as before and gets no early exit, so risk R8 does not apply to it. Part of the design evidence for an earlier option is not used, because of how it was obtained; A3 is designed and measured without it | Hub, comments 8225862340 and 8229811692 on #9989; named to the operator at Stage 9 |
 | DEV-12 | 6 | #9929: the file row marked CONDITIONAL is not taken. The first two CI runs of the wave read 1.09 and 1.12 in CPU time on macOS with one organization, and the rule fixed in advance was 1.10 or less in both. CI goes on printing the cost and does not grade it. The speed change lands as one commit, with no failing run first, because the new arms are not run against the guard as it was | Hub, comment 8229811692 on #9989; named to the operator at Stage 9 |
 | DEV-13 | 7 | The first test round of the four built cards led to repairs, all in the cards' own files. #9934: `9323dcbe7`, `aba73b24f`. #9931: `935624d85`, `d05f6b498`, `e8f99a58a`. #9791: `43fb6c990`, `9fc75eb64`. #9929: `28c1808b6`, `993e92232`, `843b6555a`. Two go beyond wording and tests: #9934's step counts a workspace as moved only when its folder can be seen to be gone, stricter than the accepted design; and #9791 stops at one more form of a field name, which the design asks for and the build had left out. Findings that are only wording or a gap in a test wait for one pass after wave 7. No criterion, file or point changes | Hub, comments 8226024205 and 8233813800 on #10005, 8226024932 and 8234803168 on #10006, 8231860408, 8234427847 and 8234447641 on #10011, 8233300160 and 8233413688 on #10010 |
+| DEV-14 | 5, 6 | Small changes while the last three cards were built. #9793: one new arm did not hand over the command it names, and `8571e6185` corrects it. #9979: the suite sets up its own surroundings for each call, in a commit of its own, `027d04598`, so that it gives the same result alone as in CI. The commit guard refused this card's main commit, because the new arms spelled out a made-up home folder. The arms now use the registered token, which is the remedy the guard's own message names, and both runs were made again. No criterion, file or point changes | Hub, comments 8237478856 on #10000, 8237577055 on #9988 and 8237749415 on #10002; the refusal is named to the operator at Stage 9 |
+| DEV-15 | 7 | The one pass for wording and gaps in tests that DEV-13 names: `8999712b6` (#9791), `65f52bf9d` and `4d5e5d1ba` (#9931). `65f52bf9d` holds one sentence of ADR-256 and nothing else, so it can come out alone (R5) | Hub, comment 8234447641 on #10011; records 8238559971 on #10011 and 8238560715 on #10006 |
+| DEV-16 | 7 | The first test round of the last three cards led to repairs, all in the cards' own files. #9979: `f058c3651`. #9793: `ea60a901f`, `a2da7a89a`, `54d7b8f75`, `dddd92c78`. #9794: `89c4842ba`, `fff982f78`. One finding was a Blocker: the scope guard could let a call that posts text leave early. It now does so only when the call's own words show that it posts none. A few calls that post nothing are judged because of that; none of them is a command that the platform's own pages teach. No criterion, file or point changes | Hub, comments 8238621852 on #10009, 8238839600 on #10007 and 8238840131 on #10008; named to the operator at Stage 9 |
+
+## Change Description
+
+### Outcome
+
+The platform's guards now fit an install with one organization. The wiring step keeps the hooks the operator added to the same list. Both filing guards read titles and bodies in one list of gh commands. The credential hook refuses more credential files. The protection list also takes the names on Person records. The write guard stays under its cost limit and leaves a line when one of its settings is missing. Check 86 no longer asks such an install for a decision when it has nothing to decide on.
+
+### Issues resolved
+
+| # | Outcome (one line) | Status |
+|---|---|---|
+| #9934 | The wiring step takes out only what the platform put in. A hook the operator added stays, the preview names it, and the first backup survives a second run. The install check accepts such a hook | Built |
+| #9931 | With one organization, Check 86 neither warns nor fails after its dates. The Stage 13 close gets a step for the review of what the organization controls found | Built |
+| #9929 | One file write with one organization costs 0.91 times one resolver call on the build machine; it was 1.37 to 1.47, and the limit is 1.25. A missing workspace setting leaves one line a day | Built |
+| #9791 | The names and aliases on Person records go on the protection list. The operator answers two kinds of name before the list is written: a single ordinary word, and a part of the operator's own name | Built |
+| #9793 | Both filing guards read one list of gh commands, and the standard, the reader and the guards name the same list. A call whose own words show that it posts no text is not judged | Built |
+| #9794 | The path-leak guard reads titles as well as bodies. Its log holds a digest and no longer the text it matched | Built |
+| #9979 | The credential hook refuses more of the files that hold credentials, whatever the case of the letters. A template beside a name that is written out whole still opens | Built |
+
+### Key decisions
+
+- **Release class `novel`, one branch, one pull request, one writer at a time.** The operator kept the seven cards together above the usual size.
+- **Version bump minor.** The number binds when the version is claimed at Stage 12.
+- **An install answers for itself (#9931, ADR-256).** What an install decides about Check 86 stays in a settings file on that install. Nothing about it goes to a public page. The record is `Proposed`, and the operator is asked about it separately at Stage 9.
+- **One list of posting forms (#9793, ADR-257).** Both guards read the same forms. A label or milestone change is not judged when its own words show that it posts no text. The record is `Proposed`, and the operator is asked about it separately at Stage 9.
+- **The write guard does the same work with fewer programs (#9929).** It gets no early exit.
+- **Two limits need the operator's acceptance at Stage 9.** One item held for #9793 is read by one of the two filing guards (AC-4). One form held for #9979 is covered in part (AC-1). The public record gives the count only.
+
+### Reversibility
+
+**MODERATE, HIGH confidence.** One revert of the merge restores the code, and no data is migrated. What an operator ran after the merge is put back by its own step. § Rollback Strategy has each case.
+
+### Downstream impact
+
+- **Operator, after the merge:** refresh the installed hooks, and build the protection list again from its preview. Check 84 reads red until the list is built. Until then the old list stays in use.
+- **Operator, only with a hook list at the user level:** preview the wiring step, read the names it says it keeps, then run it.
+- **The skill `ppm-agent`** is deployed again, because one of its templates changed.
+- **Filing guards:** both stay at `warn` as shipped. More calls are judged than before, so an install that has trackers set up can see more notices.
+- **Credential hook:** it has no `warn` setting. A few harmless files with a credential file's name are refused as well.
+- **CI:** more arms run in the macOS hook harness. It took 27 minutes at `4d5e5d1ba`, against a limit of 110.
+- **#9930** waits for #9934 from this release.
+
+### Cross-references
+
+- Milestone: `guards-fit-a-single-organization` (milestone 472), epic #9279
+- Designs: § Scope names the comments of each card
+- Build records: the closing comments on #9998, #9999, #10003, #10004, #10000, #10001 and #10002
+- Test records: #10005 to #10011. QA records: #10012 to #10018
+- User-facing release notes: written at Stage 13 under `release/releases/notes/`
 
 ## Verification Evidence
 
-Filled from Stage 6 on.
+What each card's new tests showed without its code and with it. The last test round and QA run at a later head; their records are on #10005 to #10018.
+
+| Card | Without the code | With the code | Record |
+|---|---|---|---|
+| #9934 | CI at `a6b96b62d`: 58 of 133 wiring checks and 9 of 84 install checks fail | CI: 0 of 141 and 0 of 98 fail | #9998, #10005 |
+| #9931 | Self-test arms OX-16 and OX-17 are new with the code | The self-test passes on Linux in CI | #9999, #10006 |
+| #9929 | 1.37 to 1.47 resolver calls by the clock, limit 1.25 | 0.91 on the build machine; 912 of 912 arms pass in CI on macOS and Linux | #10003, #10010 |
+| #9791 | Build machine: 13 of 132 generator checks, 2 of 44 disposal checks and 2 of 33 keying checks fail | None fails | #10004, #10011 |
+| #9793 | Build machine: 56 of 93 new hook runs fail | CI at `4d5e5d1ba`: 374 of 374 and 128 of 128 pass on macOS and Linux. After the repairs of DEV-16: 429 of 429 and 132 of 132 on the build machine | #10000, #10007 |
+| #9794 | Build machine: 27 of 47 new hook runs fail | As the row above, the second suite | #10001, #10008 |
+| #9979 | Build machine: 63 of 150 hook runs fail | CI at `4d5e5d1ba`: 150 of 150 on macOS and Linux. After the repairs of DEV-16: 162 of 162 on the build machine | #10002, #10009 |
 
 ## Deployment Execution Log
 
