@@ -1,9 +1,9 @@
 ---
 title: "ADR-256 — An install answers Check 86's shakedown deadline on the install"
-status: Proposed
+status: Accepted — operator-ratified at this release's Stage 9 decision, 2026-12-31, and set at the guards-fit-a-single-organization Stage 13 Close ratification beat (Phase A13); never inferred from milestone closure
 date: 2026-12-28
 release: guards-fit-a-single-organization
-deciders: "Stage 5 Solutioning spoke (design and amendment) + independent adversarial design review + Stage 6 Engineering spoke (authorship); acceptance is the workspace owner's and is pending"
+deciders: "Stage 5 Solutioning spoke (design and amendment) + independent adversarial design review + Stage 6 Engineering spoke (authorship); accepted by the workspace owner at this release's Stage 9 decision, 2026-12-31"
 tags: [gate-efficacy, warn-mode, organization, confidentiality, flip-decision-register, reversibility-cheap]
 supersedes: ADR-167 in-part (W2 exit criterion for Check 86 on an install that has answered)
 source_observations:
@@ -17,7 +17,7 @@ source_observations:
 
 ## Status
 
-**Proposed.** Acceptance is the workspace owner's. Until then the frontmatter `status:` field reads `Proposed`, and nothing here is ratified.
+**Accepted** — operator-ratified at this release's Stage 9 decision, 2026-12-31, and set at the `guards-fit-a-single-organization` Stage 13 Close ratification beat (Phase A13), as one record of a decision rendered per record; Gate 13 row G-CL9 reads it on `main`. Authored at Stage 6 Engineering for that release as `Proposed`. The ratification is recorded in this file's frontmatter `status:` field and is never inferred from milestone closure.
 
 **Numbering provenance.** The number is the next free one `release/tools/renumber-adr.py --detect` reported immediately before this file was created. A branch claim is detection-only: the number binds at the Stage-12 claim, which renumbers this record if the mainline claimed the number first. Prose elsewhere in the release cites this record by its slug token until the release's last sync with the mainline.
 
