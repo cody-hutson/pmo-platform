@@ -28,6 +28,6 @@
 | Credential files | `credentials`, `credentials.json`, `credentials.toml`, `credentials.xml`, `credentials.tfrc.json`, `client_secret.json`, `client_secrets.json`, `client_secret_*.apps.googleusercontent.com.json`, `service-account.json`, `service_account.json`, `service-account-key.json`, `service_account_key.json` |
 | Files that store secrets | `config/secrets.yml`, `.streamlit/secrets.toml`, `secrets.json`, `terraform.tfvars`, `*.tfstate`, `*.tfstate.backup`, `*.kdbx`, `*.ovpn` |
 
-This rule refuses the names listed here. A listed file is refused whether or not it holds a secret. A template beside a name that is written out whole, such as `.pgpass.example`, still opens. An entry with a star covers everything that the star takes, templates included.
+This rule refuses the names listed here. A listed file is refused whether or not it holds a secret. A template beside a name that is written out whole, such as `.pgpass.example`, still opens. An entry with a star covers everything that the star takes, templates included, except the allowed names.
 
 This hook is Read-tool-matched, not Bash-verb-anchored — the absolute-path-prefix bypass is structurally irrelevant to it, and it performs no path normalization: the hook judges the path as it is handed over. Every rule ignores letter case, as a macOS disk does. The allowed names stay exact. See [`§ Known Limitations`](../bypass-mode-readiness.md) for the ssh-agent-socket side-channel residual (this hook gates *file reads* of credential paths, not *use of a key already loaded into the OS ssh-agent socket*).

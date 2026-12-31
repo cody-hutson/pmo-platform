@@ -200,6 +200,7 @@ done <<'ARMS'
 [held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/proj/terraform.tfstate.backup
 [held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/proj/client.ovpn
 [held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/.config/gcloud/active_config
+[held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/.config/gcloud/properties.example
 [held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/docs/.pgpass
 [held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/proj.example/.pgpass
 [harmless-form-2]|-|[OPERATOR_HOMEDIR_PATH]/proj/.env.production.local.example
@@ -341,7 +342,7 @@ fi
 
 # ----- Every arm ran -----
 # A lost arm and a passing arm look the same in a failure count, so the total is checked too.
-readonly EXPECTED_ARMS=162
+readonly EXPECTED_ARMS=163
 if [ $((PASS + FAIL)) -ne "$EXPECTED_ARMS" ]; then
   /usr/bin/printf 'FAIL: %d arms ran, %d expected\n' $((PASS + FAIL)) "$EXPECTED_ARMS"; FAIL=$((FAIL + 1))
 fi
