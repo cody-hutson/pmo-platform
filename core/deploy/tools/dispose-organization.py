@@ -76,7 +76,9 @@ STOPPING = {
     "folder-unreadable": "make the folder readable, or put the folder itself in the place of a link. In "
                          "docs/organizations.md, step 4 of \"Export an organization\" says what to do for each path "
                          "and detail",
-    "roster-unreadable": "repair the people roster",
+    "roster-unreadable": "repair the people roster, or the Person record, Organization record or exemption file that "
+                         "stops the generator's preview. In docs/organizations.md, the part \"Person records that stop "
+                         "a run\" says how to find a Person page that the preview does not name",
     "config-unreadable": "repair the operator config",
     "config-root-not-given": "give --config-root",
     "memory-root-not-given": "give --memory-root, the folder with MEMORY.md",
@@ -147,7 +149,7 @@ class Plan:
     rows: Tuple[Row, ...]
     moves: Tuple[Row, ...]               # in the order they move
     stops: Tuple[Tuple[str, int], ...]   # (reason, how many): each stops a disposal
-    dropped: int                         # roster names that would leave the protection
+    dropped: int                         # names of people that would leave the protection
     digest: str
     known: tuple = ()                    # what _known() found before the listing
     folders: dict = dataclasses.field(default_factory=dict)      # {folder on the way to what moves: (device, inode)}
@@ -597,24 +599,25 @@ class Facts:
         return out
 
     def roster(self, moving) -> tuple:
-        """(how many roster names would leave this organization's protection once the Person
-        records in `moving` are gone, the ids of the roster entries with a name that the
-        record's own `protection` does not hold). Raises the generator's InputFailure."""
+        """(how many names of people, from the roster and the Person records, would leave this
+        organization's protection once the Person records in `moving` are gone, the ids of the
+        roster entries with a name that the record's own `protection` does not hold). A name that
+        waits for the operator's answer counts. Raises the generator's InputFailure."""
         g, head = protection(), self.listing.organization_id
         list_path, _projects, roster_path = g.resolve_paths(self.ws)
         if os.path.lexists(roster_path) and not os.path.isfile(roster_path):
             raise g.InputFailure("roster")               # a pipe or a device is not opened: it could wait for ever
         entries = g.read_roster(roster_path)
         _n, heads, orgs, head_of = g.read_records_full(self.root)
-        keys, exempt = g.read_person_keys(self.root), g.read_exempt(Path(f"{list_path}.exempt"))
+        (people, _others), exempt = g.read_persons(self.root), g.read_exempt(Path(f"{list_path}.exempt"))
         gone = {(self.scalars(path).get("person_id") or "").strip() for path in moving}
         own = {g.ascii_fold(value) for value, _confidence in heads[head]["entries"]}
 
-        def held(person_keys) -> set:
-            placed = g.roster_join(entries, heads, orgs, head_of, person_keys, exempt).placed
+        def held(persons) -> set:
+            placed = g.people_join(entries, persons, heads, orgs, head_of, exempt).placed
             return {g.ascii_fold(value) for owner, value, _confidence in placed if owner == head}
-        after = held({pid: key for pid, key in keys.items() if pid not in gone})
-        return len(held(keys) - after - own), {entry["person_id"] for entry in entries if any(
+        after = held({pid: person for pid, person in people.items() if pid not in gone})
+        return len(held(people) - after - own), {entry["person_id"] for entry in entries if any(
             g.ascii_fold(value) not in own for value, _line in entry["names"])}
 
 
@@ -1077,9 +1080,9 @@ def _what_stops(plan) -> list:
     if plan.stops:
         out.append(_refused("open-items", " ".join(_open_items(plan))))
     if plan.dropped:
-        out.append(_refused("protection-would-drop", f"{plan.dropped} roster names would leave this organization's "
-                            f"protection. Add each to protection in its Organization record, then write the list "
-                            f"again."))
+        out.append(_refused("protection-would-drop", f"{plan.dropped} names of people would leave this "
+                            f"organization's protection. Add each to protection in its Organization record, then write "
+                            f"the list again."))
     return out
 
 

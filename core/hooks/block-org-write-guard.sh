@@ -64,11 +64,17 @@
 # organizations an ordinary write starts no Python, and with none it leaves before its destination
 # is worked out. Every evaluated write starts exactly one process of the scan core. A write
 # outside the workspace starts one only when a text match says an entry may be there, or when the
-# list the match needs cannot be used.
+# list the match needs cannot be used. Below two organizations the limit for a file write is 1.25
+# resolver calls; the suite's Cost section measures it, grades it on a person's machine and prints
+# it on CI. The suite also holds the programs such a write starts as a list, so one more program
+# from the system's folders is seen on every machine.
 #
 # FAILURE. A scan core that is missing, fails or answers badly is -007, on the dial: a row at
 # warn, a refusal at enforce, never a silent allow. A row that cannot be written is said in the
-# message, which is printed either way. -011 and -012 need no part of the scan core.
+# message, which is printed either way. -011 and -012 need no part of the scan core. When a
+# workspace setting, CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT, names a folder that was not
+# found, the guard may not have run its checks. The sign is a notice and a WORKSPACE-MISSING line in
+# hook-errors.log, one a day, or more when calls come at the same moment.
 #
 # NOTHING THIS HOOK WRITES names an organization, an entry's value, a path or a command. A row
 # carries the rule, a reason and a cause from a fixed vocabulary, and a digest. The digest is `-`
@@ -91,7 +97,7 @@
 #      unplaceable / outside-root.
 #   5  A subagent whose tool calls run no PreToolUse hook. Monitor: the platform's subagent
 #      hook-inheritance work item, which owns the gap and its probe.
-#   6  Roster names the protection list holds in its neutral block, which no scan uses.
+#   6  Names of people the protection list holds in its neutral block, which no scan uses.
 #      Monitor: deploy check 84's roster-unassigned count.
 #   7  Operator configuration outside the workspace root. Monitor: the count of rows reading
 #      unplaceable / outside-root; closes when configuration is held per organization.
@@ -120,6 +126,10 @@
 #      the number of organizations, lower than at the last warn-log review: organizations= on the
 #      SCOPE row of the at-rest sweep's report, and head(s) on the OK line of deploy check 84,
 #      which says there are no Organization records when the folder is gone.
+#   14 A workspace setting, CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT, that names a folder that
+#      was not found: the guard may not have run its checks. Monitor: this hook's WORKSPACE-MISSING
+#      lines in hook-errors.log, one a day, or more when calls come at the same moment, at each
+#      review. A missing line is no proof that the setting is right.
 #
 # Matcher scope: Write, Edit, MultiEdit, NotebookEdit, Bash, mcp__terminal__run_in_terminal.
 #   Registered after the hooks already on the shared matchers.
@@ -145,7 +155,8 @@ readonly READLINK="/usr/bin/readlink"
 
 # --- METADATA ---
 readonly HOOK_NAME="block-org-write-guard"
-HOOK_DIR_RAW="$(cd "$(dirname "$0")" && pwd -P)"
+case "$0" in */*) HOOK_DIR_RAW="${0%/*}/" ;; *) HOOK_DIR_RAW=. ;; esac
+HOOK_DIR_RAW="$(cd "$HOOK_DIR_RAW" && pwd -P)"
 readonly HOOK_DIR="$HOOK_DIR_RAW"
 readonly ERROR_LOG="${HOOK_DIR}/hook-errors.log"
 readonly BLOCK_LOG="${HOOK_DIR}/block-log.jsonl"
@@ -160,11 +171,12 @@ readonly ALLOWLIST="${HOOK_DIR}/../scope-segregation-allowlist.txt"
 get_mode() {
   local mode="warn"
   if [ -f "$MODE_FILE" ]; then
-    mode="$("$CAT" "$MODE_FILE" 2>/dev/null | "$TR" -d '[:space:]' || echo warn)"
+    { mode="$(< "$MODE_FILE")"; } 2>/dev/null || mode=warn
+    mode="${mode//[[:space:]]/}"
   fi
   case "$mode" in
-    warn|enforce|off) "$PRINTF" '%s' "$mode" ;;
-    *) "$PRINTF" 'warn' ;;
+    warn|enforce|off) printf '%s' "$mode" ;;
+    *) printf 'warn' ;;
   esac
 }
 
@@ -203,7 +215,18 @@ readonly ORG_SCAN_LIB="${HOOK_DIR}/lib/org-scan.sh"
 # --- ERROR HANDLERS ---
 log_error() {
   local ts; ts="$("$DATE" -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)"
-  "$PRINTF" '%s [%s] %s\n' "$ts" "$HOOK_NAME" "$1" >> "$ERROR_LOG" 2>/dev/null || true
+  "$PRINTF" '%s [%s] %s\n' "$ts" "$HOOK_NAME" "$1" 2>/dev/null >> "$ERROR_LOG" || true
+}
+
+# workspace_missing — a workspace setting names a folder that was not found, so the checks may not
+# have run. One line a UTC day: the log is the memory, and today's line is looked for first. Calls
+# at the same moment can each leave one. It never refuses, and both texts name the two settings and
+# carry nothing of their values or of the call.
+workspace_missing() {
+  local day; day="$("$DATE" -u +%Y-%m-%d 2>/dev/null || echo unknown)"
+  if "$GREP" -q "^${day}[^ ]* \[${HOOK_NAME}\] WORKSPACE-MISSING" "$ERROR_LOG" 2>/dev/null; then return 0; fi
+  log_error "WORKSPACE-MISSING: a workspace setting, CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT, names a folder that was not found; the checks may not have run"
+  "$PRINTF" '[CLAUDE-HOOK:%s:WORKSPACE-MISSING] WARN (degraded, %s=%s): a workspace setting names a folder that was not found, so this guard may not have run its checks. Correct the setting: CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT.\n' "$HOOK_NAME" "${MODE_FILE##*/}" "$LIB_GUARD_MODE" >&2
 }
 
 # A control that errors must not fail open: exit 2 blocks.
@@ -254,14 +277,43 @@ if [ -z "$JQ" ]; then
   exit 0
 fi
 
-# --- VALIDATE INPUT ---
-if ! input_field . >/dev/null 2>&1 || [ -z "$INPUT" ]; then
-  log_error "INVALID-INPUT: malformed JSON"
-  "$PRINTF" '[CLAUDE-HOOK:%s:INPUT-INVALID] BLOCKED: malformed hook input JSON.\n' "$HOOK_NAME" >&2
-  exit 2
+# --- ONE READ OF THE CALL. One jq prints four values, a line each: the tool, the working
+# directory, the path as it was sent, and the call's input as compact text, which never holds a line
+# break. So the read counts only with exactly three line breaks: a break inside a value makes more,
+# and a value that is not text, an input that is not an object, or a second document makes jq fail.
+# Then AT_ONCE stays "no", and each value is read by itself where it is needed. ---
+AT_ONCE=no; TOOL_NAME=""; CWD=""; SENT_PATH=""; TOOL_INPUT=""
+FIELDS="$(printf '%s' "$INPUT" | "$JQ" -rcs '
+  def text: if type == "string" then . else error("not text") end;
+  if length == 1 then .[0] else error("not one call") end |
+  (.tool_name | text), (.cwd // "" | text),
+  (.tool_input | if type == "object" then . else error("not an object") end |
+    (.file_path // .notebook_path // "" | text), .)' 2>/dev/null)" || FIELDS=""
+# The two patterns read the whole text, which is slow on a very long one when the shell compares
+# characters. So they alone run in the C locale, where it compares bytes: jq prints UTF-8, in which a
+# line break is one byte that is part of no other character. Then LC_ALL is what it was: set, empty
+# or unset. A newer bash warns of a locale it cannot load, once at its start and not again here.
+LOCALE_SET="${LC_ALL+yes}"; LOCALE_WAS="${LC_ALL:-}"; LC_ALL=C
+case "$FIELDS" in
+  *$'\n'*$'\n'*$'\n'*$'\n'*) ;;
+  *$'\n'*$'\n'*$'\n'*) AT_ONCE=yes ;;
+esac
+if [ -n "$LOCALE_SET" ]; then { LC_ALL="$LOCALE_WAS"; } 2>/dev/null; else unset LC_ALL; fi
+if [ "$AT_ONCE" = yes ]; then
+  TOOL_NAME="${FIELDS%%$'\n'*}"; FIELDS="${FIELDS#*$'\n'}"
+  CWD="${FIELDS%%$'\n'*}"; FIELDS="${FIELDS#*$'\n'}"
+  SENT_PATH="${FIELDS%%$'\n'*}"; TOOL_INPUT="${FIELDS#*$'\n'}"
 fi
 
-TOOL_NAME="$(input_field '.tool_name // empty')"
+# --- VALIDATE INPUT ---
+if [ "$AT_ONCE" = no ]; then
+  if ! input_field . >/dev/null 2>&1 || [ -z "$INPUT" ]; then
+    log_error "INVALID-INPUT: malformed JSON"
+    "$PRINTF" '[CLAUDE-HOOK:%s:INPUT-INVALID] BLOCKED: malformed hook input JSON.\n' "$HOOK_NAME" >&2
+    exit 2
+  fi
+  TOOL_NAME="$(input_field '.tool_name // empty')"
+fi
 case "$TOOL_NAME" in
   Write|Edit|MultiEdit|NotebookEdit|Bash|mcp__terminal__run_in_terminal) ;;
   *) exit 0 ;;
@@ -391,7 +443,7 @@ decide() {
 # PATHS
 # ==========================================================================
 
-CWD="$(input_field '.cwd // empty')"
+if [ "$AT_ONCE" = no ]; then CWD="$(input_field '.cwd // empty')"; fi
 readonly SCOPE_GUARD_LIB="${HOOK_DIR}/lib/scope-guard.sh"
 # shellcheck source=lib/scope-guard.sh disable=SC1090,SC1091
 if [ -r "$SCOPE_GUARD_LIB" ]; then . "$SCOPE_GUARD_LIB" 2>/dev/null || true; fi
@@ -428,18 +480,19 @@ abs_path() {
   printf '%s' "${out:-/}"
 }
 
-# path_under PATH FOLDER — PATH (absolute, collapsed) is FOLDER or lies under it. The scope
-# library compares spellings after resolving links. The walk after it asks the disk, so another
-# spelling of the same folder, a different case included, is the same folder.
+# path_under PATH FOLDER — PATH (absolute, collapsed) is FOLDER or lies under it. The walk asks
+# the disk, so another spelling of the same folder, a different case included, is the same folder.
+# The scope library compares spellings after resolving links. Either yes is a yes, and the walk
+# comes first because it starts no subshell.
 path_under() {
   local p="$1"
-  if command -v scope_guard_in_scope >/dev/null 2>&1 && scope_guard_in_scope "$p" "$2"; then return 0; fi
   while :; do
     if [ "$p" = "$2" ] || [ "$p" -ef "$2" ]; then return 0; fi
-    if [ "$p" = / ] || [ -z "$p" ]; then return 1; fi
+    if [ "$p" = / ] || [ -z "$p" ]; then break; fi
     p="${p%/*}"
     if [ -z "$p" ]; then p=/; fi
   done
+  command -v scope_guard_in_scope >/dev/null 2>&1 && scope_guard_in_scope "$1" "$2"
 }
 
 # ==========================================================================
@@ -654,13 +707,13 @@ fi
 # FILE WRITES
 # ==========================================================================
 
-# survey — one read of what every step below needs: TOOL_INPUT, the call's input as parsed text;
-# NEEDLES, the protection list's path; and what lib/org-scan.sh reads of how many organizations
-# there are: OS_NAMED, the ids shown, and CANDIDATES, the record files, "unknown", or "" when
-# that library is missing. With no _config and no list that holds a block header, nothing shows an
-# organization, and the library is not needed.
+# survey — one read of what every step below needs: TOOL_INPUT, the call's input as parsed text,
+# when the one read has not given it; NEEDLES, the protection list's path; and what
+# lib/org-scan.sh reads of how many organizations there are: OS_NAMED, the ids shown, and
+# CANDIDATES, the record files, "unknown", or "" when that library is missing. With no _config and
+# no list that holds a block header, nothing shows an organization, and the library is not needed.
 survey() {
-  TOOL_INPUT="$(printf '%s' "$INPUT" | "$JQ" -c '.tool_input')"
+  if [ "$AT_ONCE" = no ]; then TOOL_INPUT="$(printf '%s' "$INPUT" | "$JQ" -c '.tool_input')"; fi
   CANDIDATES=0; NEEDLES=""; OS_NAMED=0; OS_LIST=absent; OS_PAGES=0
   if command -v pmo_localized_needles >/dev/null 2>&1; then NEEDLES="$(pmo_localized_needles 2>/dev/null || true)"; fi
   if [ ! -e "${OPS}/_config" ] && [ ! -L "${OPS}/_config" ] &&
@@ -716,7 +769,8 @@ if [[ "${CWD}/" == "${WS}/"* ]]; then
      ! uncounted_page; then exit 0; fi
 fi
 
-DEST="$(input_field '.tool_input.file_path // .tool_input.notebook_path // empty | tostring')"
+DEST="$SENT_PATH"
+if [ "$AT_ONCE" = no ]; then DEST="$(input_field '.tool_input.file_path // .tool_input.notebook_path // empty | tostring')"; fi
 if [ -z "$DEST" ]; then exit 0; fi       # the tool refuses a call that names no file
 DEST="$(abs_path "$DEST" "${CWD:-$PWD}")"
 
@@ -737,7 +791,11 @@ readonly DEST
 # than its gate, because the gate knows only the working directory. A missing library does not
 # narrow anything. ---
 if command -v scope_guard_in_scope >/dev/null 2>&1 && ! scope_guard_in_scope "$CWD"; then
-  if ! path_under "$DEST" "$(scope_guard_root)"; then exit 0; fi
+  SCOPE_ROOT="$(scope_guard_root)"
+  if ! path_under "$DEST" "$SCOPE_ROOT"; then
+    if [ ! -d "$SCOPE_ROOT" ]; then workspace_missing; fi
+    exit 0
+  fi
 fi
 
 if [ "$SURVEYED" = no ]; then survey; fi
@@ -766,15 +824,18 @@ if [ -z "$CANDIDATES" ]; then unavailable; fi
 
 # --- BELOW TWO ORGANIZATIONS only the ownership fields matter: the owner key, once an
 # organization exists, and an Organization record, at any count. Everything else is allowed
-# without starting the scan core. ---
+# without starting the scan core. The first test asks for every word the tests after it look for,
+# in one read of the file. An ordinary write holds none, and is not compared with _config. ---
 needs_field_check() {
+  local key='^owner_org_id[[:space:]]*:' record='entity_type:.*organi[sz]ation|^organization_id[[:space:]]*:'
   if [ "$CLASS" != ops ]; then return 1; fi
+  if ! holds "$TOOL_INPUT" owner_org_id organization organisation && ! file_has "${key}|${record}"; then return 1; fi
   if [ "$CANDIDATES" = 1 ]; then
-    if [[ "$TOOL_INPUT" == *owner_org_id* ]] || file_has '^owner_org_id[[:space:]]*:'; then return 0; fi
+    if [[ "$TOOL_INPUT" == *owner_org_id* ]] || file_has "$key"; then return 0; fi
   fi
   if ! path_under "$DEST" "${OPS}/_config"; then return 1; fi
   if holds "$TOOL_INPUT" organization organisation; then return 0; fi
-  file_has 'entity_type:.*organi[sz]ation|^organization_id[[:space:]]*:'
+  file_has "$record"
 }
 
 # written_text — every string of the call's input, the path included, and, for an Edit or a

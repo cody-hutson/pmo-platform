@@ -18,7 +18,8 @@ state them and runs them, as written, on a fixture copy:
     gives the draft another id and is byte-identical afterwards, and any other answer, or no
     resolver, drafts nothing;
   * the four keying steps (fm1_*): a Person keyed to an organization ends in that
-    organization's block of the protection list, and does not when a step is skipped;
+    organization's block of the protection list, with or without a roster entry, and does not
+    without the key or before the list is written again;
   * System and Vendor pages (fm4_*): the hand-off in project-initiator's Step 2b, its Mode D
     pointer, the two steps run, and nothing changed at one organization;
   * the add-organization tool's own Person path (ac4_addorg_*, regression only).
@@ -574,15 +575,23 @@ def fm1_unkeyed_person_reported(tmp: Path) -> list:
 
 
 @arm
-def fm1_control_no_roster_entry(tmp: Path) -> list:
-    """Without step 3 the name is protected nowhere, whatever --check answers."""
+def fm1_name_protected_without_roster_entry(tmp: Path) -> list:
+    """Without step 3 the name is in the organization's block all the same: the generator reads
+    it on the Person record. Control: with the name in the exemption file it is in no block."""
     ws, root = sandbox(tmp)
     key_person(ws, root, PERSON_ID, PERSON_NAME, "org-a")
     roster(ws)
-    run_text(ws, "python3 core/deploy/generate-protection-needles.py --apply")
+    apply = "python3 core/deploy/generate-protection-needles.py --apply"
+    run_text(ws, apply)
     p = []
     expect(p, (ws / "inst" / "needles.txt").is_file(), "no list was written")
-    expect(p, blocks_with(ws, PERSON_NAME) == [], f"the name is in {blocks_with(ws, PERSON_NAME)}")
+    expect(p, blocks_with(ws, PERSON_NAME) == [("org-a", "high")], f"the name is in {blocks_with(ws, PERSON_NAME)}")
+    (ws / "inst" / "needles.txt.exempt").write_text(PERSON_NAME + "\n", encoding="utf-8")
+    write(ws, "inst/needles.txt", "")
+    rc, out, err = run_text(ws, apply)
+    expect(p, rc == 0 and blocks_with(ws, "Organization A") == [("org-a", "high")],
+           f"control: no list was written again: exit {rc}: {(out + err)[-300:]}")
+    expect(p, blocks_with(ws, PERSON_NAME) == [], f"control: the exempt name is in {blocks_with(ws, PERSON_NAME)}")
     return p
 
 
@@ -720,8 +729,13 @@ def fm4_one_org_unchanged(tmp: Path) -> list:
     expect(p, one[0] == 0 and json.loads(one[1]).get("rung") == "inert", f"one organization: {one[:2]}")
     expect(p, "With zero or one organization this item does not apply, and item 4 governs."
            in " ".join(step2b_item(5).split()), "item 5 does not say it is inert at one organization")
-    expect(p, "With zero or one organization this section does not apply." in " ".join(keying().split()),
-           "the keying section does not say it is inert at one organization")
+    expect(p, says(keying(), "With one organization, only step 4 applies: run it after you add a Person page, or "
+                             "change a name, an alias or an owner key on one. With no organization, nothing "
+                             "here applies."),
+           "the keying section does not say what applies at one organization")
+    expect(p, says(queue_text(), "With one organization, step 4 of that section still applies: its last paragraph "
+                                 "says when."),
+           "the queue does not point to what applies at one organization")
     return p
 
 

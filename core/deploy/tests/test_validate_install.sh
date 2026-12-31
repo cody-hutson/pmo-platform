@@ -47,6 +47,12 @@
 # (V8). It runs in both Mode A sub-modes (V9), and the emitted step count equals
 # MODE_A_TOTAL (V10).
 #
+# The A6b arms (after the T8024-V arms) are check A6b's, INSTALL-HOOK-WIRING-REHOME: in the
+# user-scope hook list only the platform's entries are graded. An operator's hook is counted
+# and left alone, and so is an entry of another workspace whose folder is there or only out of
+# reach. A broken platform entry and one of a workspace that moved FAIL, and a list that
+# nothing can judge is SKIPped. The last one holds the rule itself to one text in the two scripts that carry it.
+#
 # HARD SANDBOX. Every arm runs under its own mktemp root with
 # PMO_PLATFORM_DEPLOY_ROOT, HOME, --source-repo, --workspace-root and
 # --validation-dir all redirected into it. The operator's live ~/.claude/skills
@@ -341,12 +347,13 @@ build_home() {
 #
 # PMO_USER_SETTINGS_FILE points at a path that does not exist so A6b reports
 # "not re-homed" and PASSes without reading the operator's real user-scope
-# settings file. HOME is redirected so A10 reads the fixture operator.toml.
+# settings file. An arm that needs one sets A6B_USER_SETTINGS to a file in its
+# own sandbox. HOME is redirected so A10 reads the fixture operator.toml.
 _run() {
   local sbx="$1" src="$2" mode="$3"
   OUT="$(HOME="${sbx}" \
          PMO_PLATFORM_DEPLOY_ROOT="${sbx}" \
-         PMO_USER_SETTINGS_FILE="${sbx}/no-such-user-settings.json" \
+         PMO_USER_SETTINGS_FILE="${A6B_USER_SETTINGS:-${sbx}/no-such-user-settings.json}" \
          bash "${VALIDATE}" \
            --mode "${mode}" \
            --source-repo "${src}" \
@@ -714,6 +721,168 @@ cp "${LEAK_LIB}" "${SBX}/src/core/deploy/" 2>/dev/null
 _run "${SBX}" "${SBX}/src" "install"
 assert_line "${OUT}" '^\[A11\] SKIP.*no leak-risk file or folder present'     "T8024-V8: with no leak-risk member present A11 SKIPs, naming why"
 assert_eq "${RC}" "0"                                                         "T8024-V8: and the run still exits 0"
+
+# =========================================================================== #
+# A6b — only the platform's entries in the user-scope hook list are graded    #
+# =========================================================================== #
+printf '\nA6b arms. The user-scope hook list — only the platform entries are graded\n'
+
+# a6b_arm — a healthy sandbox, and the settings file that _run hands to the check. The
+# fixture's source repo gets no settings template: that would wake A6's own comparison. So
+# the check knows the platform's scripts from the install record alone.
+a6b_arm() {
+  new_arm; SBX="${NEW_ARM}"
+  write_skill "${SBX}/.claude/skills/demo-platform-skill/SKILL.md" "demo-platform-skill" 1
+  HOOKS_DIR="${SBX}/Claude/.claude/hooks"
+  A6B_USER_SETTINGS="${SBX}/user-settings.json"
+}
+# a6b_record NAME... — an install record that knows these platform scripts.
+a6b_record() {
+  jq -n --args '{schema_version: "1.0", setup_completed_at: "2026-01-01T00:00Z",
+                 hook_checksums: ([$ARGS.positional[] | {(.): "x"}] | add)}' "$@" \
+    > "${SBX}/Claude/.claude/.workspace-setup.state"
+}
+# a6b_list COMMAND... — a settings file with these commands in one PreToolUse group.
+a6b_list() {
+  jq -n --args '{hooks: {PreToolUse: [{matcher: "Bash",
+                 hooks: [$ARGS.positional[] | {type: "command", command: .}]}]}}' "$@" \
+    > "${A6B_USER_SETTINGS}"
+}
+
+# The third of the others is a live hook of another workspace: it is counted, and not among
+# those that cannot run.
+a6b_arm
+a6b_record block-fixture-1.sh block-fixture-2.sh
+mkdir -p "${SBX}/live-ws/.claude/hooks"
+printf '#!/usr/bin/env bash\ntrue\n' > "${SBX}/live-ws/.claude/hooks/block-fixture-1.sh"
+chmod +x "${SBX}/live-ws/.claude/hooks/block-fixture-1.sh"
+a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" "${SBX}/my-hook.sh --flag" \
+  "${SBX}/no-such-drive/ws/.claude/hooks/block-fixture-1.sh" "${SBX}/live-ws/.claude/hooks/block-fixture-1.sh"
+_run "${SBX}" "${SBX}/src" "install"
+assert_line "${OUT}" '^\[A6b\] PASS.*2/2 platform'  "[kept-hook-with-arguments] A6b PASSes and grades the two platform entries"
+assert_contains "${OUT}" "3 other hook(s) in the list, not graded, 1 of them in a .claude/hooks folder without a file that can run" \
+                                                    "[kept-hook-with-arguments] it counts the other three and the one that cannot run"
+assert_eq "${RC}" "0"                               "[kept-hook-with-arguments] run exits 0"
+
+# Another workspace whose folder is there has not moved. Only that folder was made here, and
+# nothing in it: the workspace folder decides, not a folder inside it.
+a6b_arm
+a6b_record block-fixture-1.sh block-fixture-2.sh
+mkdir -p "${SBX}/standing-ws"
+a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" \
+  "${SBX}/standing-ws/.claude/hooks/block-fixture-1.sh"
+_run "${SBX}" "${SBX}/src" "install"
+assert_line "${OUT}" '^\[A6b\] PASS.*2/2 platform'  "[standing-workspace-not-graded] A6b PASSes and grades the two platform entries"
+assert_contains "${OUT}" "1 other hook(s) in the list, not graded, 1 of them in a .claude/hooks folder without a file that can run" \
+                                                    "[standing-workspace-not-graded] it counts the entry of the workspace that is there among the others"
+assert_eq "${RC}" "0"                               "[standing-workspace-not-graded] run exits 0"
+
+# Three workspaces that are out of reach, so nobody can see whether their folder is gone. Each
+# has an arm of its own, and its entry is one of the others.
+# a6b_out_of_reach WS — the list: the two platform entries, and one of the workspace at WS.
+a6b_out_of_reach() {
+  a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" "$1/.claude/hooks/block-fixture-1.sh"
+}
+# a6b_not_graded LABEL — the last run graded the two platform entries, and not the third.
+a6b_not_graded() {
+  assert_line "${OUT}" '^\[A6b\] PASS.*2/2 platform'  "[$1] A6b PASSes and grades the two platform entries"
+  assert_contains "${OUT}" "1 other hook(s) in the list, not graded, 1 of them in a .claude/hooks folder without a file that can run" \
+                                                      "[$1] it counts the entry of the workspace that is out of reach among the others"
+  assert_eq "${RC}" "0"                               "[$1] run exits 0"
+}
+
+# The workspace path is a link, and its target cannot be reached.
+a6b_arm
+a6b_record block-fixture-1.sh block-fixture-2.sh
+ln -s "${SBX}/never-made" "${SBX}/linked-ws"
+a6b_out_of_reach "${SBX}/linked-ws"
+_run "${SBX}" "${SBX}/src" "install"
+a6b_not_graded "linked-workspace-not-graded"
+
+# The folder that holds the workspace is there, and this user may not search it. The
+# permission is back before the first assertion. For root no folder is closed.
+if [ "$(id -u)" = "0" ]; then
+  printf '  SKIP: %s\n' "[closed-parent-not-graded] the suite runs as root, which may search every folder"
+else
+  a6b_arm
+  a6b_record block-fixture-1.sh block-fixture-2.sh
+  mkdir -p "${SBX}/closed"
+  a6b_out_of_reach "${SBX}/closed/ws"
+  chmod 600 "${SBX}/closed"
+  _run "${SBX}" "${SBX}/src" "install"
+  chmod 700 "${SBX}/closed"
+  a6b_not_graded "closed-parent-not-graded"
+fi
+
+# The workspace is the top folder of a drive that is not mounted. The name is the one that
+# mktemp made up for this sandbox, and nothing is created under /Volumes.
+a6b_arm
+a6b_record block-fixture-1.sh block-fixture-2.sh
+a6b_out_of_reach "/Volumes/$(basename "${SBX}")"
+_run "${SBX}" "${SBX}/src" "install"
+a6b_not_graded "unmounted-drive-not-graded"
+
+# A workspace that moved is graded: its folder can be seen to be gone.
+a6b_arm
+a6b_record block-fixture-1.sh block-fixture-2.sh
+a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" \
+  "${SBX}/moved-ws/.claude/hooks/block-fixture-1.sh"
+_run "${SBX}" "${SBX}/src" "install"
+assert_line "${OUT}" '^\[A6b\] FAIL.*references 1 of 3 platform'  "[moved-workspace-graded] A6b FAILs for the entry of the workspace whose folder is gone"
+assert_eq "${RC}" "1"                                             "[moved-workspace-graded] run exits 1"
+
+a6b_arm
+a6b_record block-fixture-1.sh block-fixture-2.sh block-fixture-9.sh
+a6b_list "${HOOKS_DIR}/block-fixture-1.sh" "${HOOKS_DIR}/block-fixture-2.sh" "${SBX}/my-hook.sh --flag" \
+  "${HOOKS_DIR}/block-fixture-9.sh"
+_run "${SBX}" "${SBX}/src" "install"
+assert_line "${OUT}" '^\[A6b\] FAIL.*block-fixture-9\.sh'  "[broken-platform-entry] a platform entry without its file FAILs A6b by name"
+assert_eq "${RC}" "1"                                      "[broken-platform-entry] run exits 1"
+# There, and not executable. Only the A6b line is asserted: A3 turns red for the same file.
+printf '#!/usr/bin/env bash\ntrue\n' > "${HOOKS_DIR}/block-fixture-9.sh"
+chmod 644 "${HOOKS_DIR}/block-fixture-9.sh"
+_run "${SBX}" "${SBX}/src" "install"
+assert_line "${OUT}" '^\[A6b\] FAIL.*block-fixture-9\.sh'  "[broken-platform-entry] a platform entry that is not executable FAILs A6b by name"
+
+a6b_arm
+a6b_record block-fixture-1.sh
+printf '#!/usr/bin/env bash\ntrue\n' > "${SBX}/my-hook.sh"
+chmod +x "${SBX}/my-hook.sh"
+a6b_list "${SBX}/my-hook.sh"
+_run "${SBX}" "${SBX}/src" "install"
+assert_line "${OUT}" '^\[A6b\] PASS.*not re-homed'  "[own-hooks-only-not-rehomed] a list with only the operator's hook reads as not re-homed"
+
+# The record of build_workspace has no hook_checksums, and the source repo has neither a
+# settings template nor core/hooks: no source of platform names at all.
+a6b_arm
+a6b_list "${HOOKS_DIR}/block-fixture-1.sh"
+_run "${SBX}" "${SBX}/src" "install"
+assert_line "${OUT}" '^\[A6b\] SKIP.*NOT GRADED'    "[nothing-to-judge-by] with no platform name to go by A6b SKIPs and says so"
+
+a6b_arm
+a6b_record block-fixture-1.sh
+printf '{"hooks": []}\n' > "${A6B_USER_SETTINGS}"
+printf 'first\n' > "${A6B_USER_SETTINGS}.pmo-bak"
+printf 'later\n' > "${A6B_USER_SETTINGS}.pmo-bak-20260101T000000Z-200"
+printf 'last\n'  > "${A6B_USER_SETTINGS}.pmo-bak-20260102T000000Z-100"
+_run "${SBX}" "${SBX}/src" "install"
+assert_line "${OUT}" '^\[A6b\] FAIL'                "[wrong-shape-reported] a hooks value of the wrong type FAILs A6b"
+assert_contains "${OUT}" "repair or restore ${A6B_USER_SETTINGS}.pmo-bak-20260102T000000Z-100;" \
+                                                    "[wrong-shape-reported] the hint names the newest copy"
+assert_line "${OUT}" 'aggregate summary'            "[wrong-shape-reported] the run goes on to its summary"
+unset A6B_USER_SETTINGS
+
+# The step and the check each carry the rule that says which entries are the platform's.
+platform_hook_rule() { awk '/^# BEGIN TWIN: platform_hook_rule$/,/^# END TWIN: platform_hook_rule$/' "$1"; }
+RULE_IN_STEP="$(platform_hook_rule "${REPO_ROOT}/docs/scripts/setup-workspace.sh")"
+RULE_IN_CHECK="$(platform_hook_rule "${VALIDATE}")"
+if [ -z "${RULE_IN_STEP}" ] || [ -z "${RULE_IN_CHECK}" ]; then
+  report "[one-rule-in-both-scripts] both scripts carry the same rule" 0 "a marked block is empty or missing"
+elif [ "${RULE_IN_STEP}" != "${RULE_IN_CHECK}" ]; then
+  report "[one-rule-in-both-scripts] both scripts carry the same rule" 0 "the two blocks differ"
+else
+  report "[one-rule-in-both-scripts] both scripts carry the same rule" 1
+fi
 
 # --- Summary --------------------------------------------------------------- #
 printf '\n======================================================================\n'

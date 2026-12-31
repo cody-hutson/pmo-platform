@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """The one writer of the localized-context needle list, from each Organization record's
-`protection` (entity-field-schemas.md § 3.20) and the people roster's names. Whole-line `#`
-tag headers only.
+`protection` (entity-field-schemas.md § 3.20), the names on the Person records and the people
+roster's names. Whole-line `#` tag headers only.
 Modes: preview (default) · --apply (backup only on information loss) · --check (Check 84).
-No mode prints an organization id, a record path or a protection value; a roster row names
-a person_id or a roster line number and a class, never a name. An input failure prints only
-INPUT-FAILURE class=<discovery|value|enum|resolver|instance|list|roster> on stdout; preview
-and --apply add one stderr line naming a roster line and field for class roster.
+No mode prints an organization id, a record path, a full path of the install or a protection
+value; a row on a person names a person_id or a roster line number and a class, never a name.
+An input failure prints only INPUT-FAILURE
+class=<discovery|value|enum|resolver|instance|list|roster|person> on stdout; preview and
+--apply say more on stderr: for class roster a roster line and field, for class person a
+person_id and field, an organization by its ordinal, or a count of pages.
 Exit 0 clean · 1 findings · 2 refused · 3 input failure; nothing written on 2 or 3.
 Never drops an entry: an unowned one moves to `neutral`.
 
 The list it writes (docs/organizations.md § Protection):
 
     # protection-list: generated v1
-    # Generated from Organization records and the people roster by core/deploy/generate-protection-needles.py.
+    # Generated from Organization records, Person records and the people roster by core/deploy/generate-protection-needles.py.
     # Do not add entries by hand: a hand-added line is kept, moved to the neutral block.
     # protection: organization=<head-id> confidence=high
     <value>
@@ -41,8 +43,19 @@ it never satisfies § 3.0d); one chain head takes an unkeyed name; two or more l
 `<list>.exempt` (ASCII case-insensitive, whole value) are filtered; the filters never touch
 an Organization's `protection` value or a line already in the list. A name of two or more
 whitespace tokens is `high`, one token `fuzzy`. `roster-unassigned=<u>` counts the
-distinct roster names left in `neutral` because no organization owns them. With zero
-records and roster names to place, --apply writes the marker and one `neutral` block.
+distinct names of people, from either source, left in `neutral` because no organization owns
+them. With zero records and roster names to place, --apply writes the marker and one
+`neutral` block.
+
+THE PERSON RECORDS (read-only; read once a chain head exists). `full_name` and `aliases` of
+each record go through the same rules and filters, whether the person is on the roster or not
+(people_join). An operator's own name, or one equal to it on another record, is left out. A
+name that is part of an operator's name, and a one-word name, wait for the operator's answer
+while they are not on the list: --apply refuses, and the preview shows the same text. An
+answer is a line in the exemption file or an entry in `protection`; for one-word names also
+--names-read, once the operator has read the rows. The flag is the operator's: an agent
+reports the rows and never sets it. A page in the people folder that says it is a Person and
+gives no usable record stops the run, and so does an operator whose own name is not known.
 
 Removing an entry takes two steps: edit the record (the entry moves to the neutral block),
 then delete the neutral line by hand. Hand comments are not carried; a backup keeps them.
@@ -58,12 +71,15 @@ from pathlib import Path
 
 MARKER = "# protection-list: generated v1"
 GENERATED_COMMENTS = (
-    "# Generated from Organization records and the people roster by core/deploy/generate-protection-needles.py.",
+    "# Generated from Organization records, Person records and the people roster by "
+    "core/deploy/generate-protection-needles.py.",
     "# Do not add entries by hand: a hand-added line is kept, moved to the neutral block.",
 )
-# Header line 2 as this generator wrote it before the roster joined: still a generated line,
-# so the first write that replaces it is not read as losing a hand comment (no backup).
+# Header line 2 as this generator wrote it before the Person records joined, and before the
+# roster did: still a generated line, so the first write that replaces it is not read as
+# losing a hand comment (no backup).
 PRIOR_GENERATED_COMMENTS = (
+    "# Generated from Organization records and the people roster by core/deploy/generate-protection-needles.py.",
     "# Generated from Organization records by core/deploy/generate-protection-needles.py.",
 )
 HEADER_RE = re.compile(r"^# protection: organization=([a-z0-9][a-z0-9-]*) confidence=(high|fuzzy)$")
@@ -72,16 +88,17 @@ BLANK = re.compile(r"^[ \t\n\v\f\r]*$")
 NEUTRAL = "neutral"                                       # reserved by V-ORG-02
 HERE = Path(__file__).resolve().parent
 LIB = HERE / "lib-instance-path.sh"
-FAILURE_CLASSES = ("discovery", "value", "enum", "resolver", "instance", "list", "roster")
+FAILURE_CLASSES = ("discovery", "value", "enum", "resolver", "instance", "list", "roster", "person")
 EXIT_CLEAN, EXIT_FINDINGS, EXIT_REFUSED, EXIT_INPUT = 0, 1, 2, 3
 PASTE_WARNING = ("generate-protection-needles: organizations are named by ordinal only, but "
                  "do not paste this output publicly.")
 
 
 class InputFailure(Exception):
-    """Exit 3. Carries only a class token from FAILURE_CLASSES; never a message. A roster
-    failure also carries `detail`, a roster line number and field name (never a value),
-    which preview and --apply print on stderr and --check never prints."""
+    """Exit 3. Carries only a class token from FAILURE_CLASSES; never a message. Two classes
+    also carry `detail`, which holds no value, which preview and --apply print on stderr and
+    which --check never prints: for `roster` the line number, the field and what it holds, for
+    `person` a finished sentence."""
 
     def __init__(self, cls, detail=None):
         super().__init__(cls)
@@ -353,8 +370,31 @@ def read_exempt(path):
             if not COMMENT_OR_BLANK.match(line)}
 
 
-def read_person_keys(operations_root):
-    """-> {person_id: raw owner_org_id or ""}, over the Person records found by
+# --------------------------------------------------------------------------- #
+# The Person records (read-only).
+# --------------------------------------------------------------------------- #
+
+PEOPLE_FOLDER = ("_pmo", "people")
+UNREAD_FORM = "holds a form the generator does not read"
+REFUSED_VALUE = "holds a value the protection rules refuse"
+_PERSON_FIELD = re.compile(r"^(full_name|aliases):(.*)$")
+# The same two fields under a key the pattern above does not take: a form the reader stops on,
+# never a name it passes over.
+_PERSON_FIELD_OTHER = re.compile(r"""(?i)\s*["']?(?:full[ _-]?name|(alias)(?:es)?)["']?\s*:""")
+_NO_NAME = re.compile(r"^(unknown|\[[A-Z0-9_]+\]|\{\{[A-Z0-9_]+\}\})$")      # a placeholder, or `unknown`
+_QUOTED = re.compile(r"""(?:"([^"\\]*)"|'((?:[^']|'')*)')(?:\s+#.*|\s*)""")
+_FLOW_ITEM = re.compile(
+    r"""\s*("[^"\\]*"|'(?:[^']|'')*'|\{\{[A-Z0-9_]+\}\}|[^\s"'\[\]{}&*!|>%@`,#][^\[\]{},]*?)?\s*(,|\])""")
+_NESTED = re.compile(r":(\s|$)|^[-?](\s|$)")              # a map or a list where one plain value belongs
+_YAML_LEAD = "\"'[]{}&*!|>%@`,"
+# How a page in the people folder shows that it is meant as a Person page.
+_TYPE_LINE = re.compile(r"""(?im)^[ \t>-]*["']?entity[ _-]?type["']?[ \t]*:[ \t]*["']?(\w*)""")
+_ID_LINE = re.compile(r"""(?im)^[ \t>-]*["']?person[ _-]?id["']?[ \t]*:""")
+_NAME_LINE = re.compile(r"""(?im)^[ \t>-]*["']?full[ _-]?name["']?[ \t]*:""")
+
+
+def _person_records(operations_root):
+    """-> [(person_id, path, raw owner_org_id or "")] of the Person records found by
     add-organization.py's persons_by_id() (the corpus walk and record classes the tool and
     the harness share). Two records carrying one person_id raise InputFailure (V-PER-02)."""
     root = Path(operations_root)
@@ -362,25 +402,177 @@ def read_person_keys(operations_root):
         by_id = ADD_ORG.persons_by_id(root)
     except Exception:
         raise InputFailure("discovery")
-    keys = {}
+    records = []
     for pid, rels in by_id.items():
         if len(rels) > 1:
             raise InputFailure("discovery")
         scalars, status = COMPOSE.read_frontmatter(root / rels[0])
         if status != "ok":
             raise InputFailure("discovery")
-        keys[pid] = (scalars.get("owner_org_id") or "").strip()
-    return keys
+        records.append((pid, root / rels[0], (scalars.get("owner_org_id") or "").strip()))
+    return records
 
+
+def read_person_keys(operations_root):
+    """-> {person_id: raw owner_org_id or ""} of the Person records."""
+    return {pid: key for pid, _path, key in _person_records(operations_root)}
+
+
+def _plain_or_quoted(text):
+    """One value as it stands behind a key or a list dash: the value, "" for one that gives no
+    name (empty, null, a placeholder, `unknown`), None for a form the reader does not take."""
+    m = _QUOTED.fullmatch(text)
+    if m:
+        value = m[1] if m[1] is not None else m[2].replace("''", "'")
+    else:
+        value = "" if text[:1] == "#" else re.split(r"\s#", text, maxsplit=1)[0].strip()
+        if value and not _NO_NAME.match(value) and (value[0] in _YAML_LEAD or _NESTED.search(value)):
+            return None
+    return "" if value in ("", "~", "null") or _NO_NAME.match(value) else value
+
+
+def _flow_list(text):
+    """A list on one line, `[a, "b"]`: its values as _plain_or_quoted() gives them, or None."""
+    out, at = [], 1
+    while True:
+        m = _FLOW_ITEM.match(text, at)
+        if not m:
+            return None
+        if m[1]:
+            out.append(_plain_or_quoted(m[1]))
+        at = m.end()
+        if m[2] == "]":
+            rest = text[at:].strip()
+            return out if not rest or rest[0] == "#" else None
+
+
+def _field_values(field, text, below):
+    """The values of one field: `text` is what stands behind its colon, `below` the lines under
+    it that belong to it. None, whole or for one value, is a form the reader does not take."""
+    if field == "full_name":
+        return None if below else [_plain_or_quoted(text)]
+    if text.startswith("["):
+        return None if below else _flow_list(text)
+    if _plain_or_quoted(text) != "" or any(line != "-" and not line.startswith("- ") for line in below):
+        return None
+    return [_plain_or_quoted(line[1:].strip()) for line in below]
+
+
+def _person_names(pid, path):
+    """-> [(field, n, value)] of one Person record: n is the value's position within its field.
+    A form the reader does not take, or a value the § 3.20 text rule refuses, raises
+    InputFailure("person") naming the record and the field, never the value."""
+    def stop(field, what):
+        raise InputFailure("person", detail=f"the Person record person_id={pid} ({field}) {what}")
+    try:
+        lines = COMPOSE._frontmatter_body(path).split("\n")
+    except OSError:
+        raise InputFailure("discovery")
+    names, count, at = [], {}, 0
+    while at < len(lines):
+        line, at = lines[at], at + 1
+        m = _PERSON_FIELD.match(line)
+        if not m:
+            other = _PERSON_FIELD_OTHER.match(line)
+            if other:
+                stop("aliases" if other[1] else "full_name", UNREAD_FORM)
+            continue
+        field, below = m[1], []
+        while at < len(lines) and (not lines[at].strip() or lines[at][0] in " \t#-"):
+            if lines[at].strip() and not lines[at].strip().startswith("#"):
+                below.append(lines[at].strip())
+            at += 1
+        values = _field_values(field, m[2].strip(), below)
+        if values is None or any(value is None or "\ufffd" in value for value in values):   # text that is not UTF-8
+            stop(field, UNREAD_FORM)
+        for value in values:
+            count[field] = count.get(field, 0) + 1
+            if value and ADD_ORG._text_problem("value", value):
+                stop(field, REFUSED_VALUE)
+            if value:
+                names.append((field, count[field], value))
+    return names
+
+
+def _says_person(path):
+    """True for a page that shows it is meant as a Person page, and for a file that cannot be
+    opened. A file that opens and is not text is another file."""
+    try:
+        if not path.is_file():
+            return True
+        data = path.read_bytes()
+    except OSError:
+        return True
+    wide = data[:2] in (b"\xff\xfe", b"\xfe\xff")
+    if b"\0" in data and not wide:
+        return False
+    text = data.decode("utf-16" if wide else "utf-8", errors="replace")
+    kinds = {kind.lower() for kind in _TYPE_LINE.findall(text)} - {""}
+    return "person" in kinds or bool(_NAME_LINE.search(text) or (_ID_LINE.search(text) and not kinds))
+
+
+def _people_folder(operations_root, used):
+    """-> (pages that say they are a Person or cannot be opened, other files) among the files of
+    the people folder that gave no record. README.md, and what has a name that begins with a
+    dot, are neither. A folder that cannot be listed counts as a page that cannot be opened."""
+    folder, shut, damaged, others = Path(operations_root, *PEOPLE_FOLDER), [], 0, 0
+    if not os.path.lexists(folder):
+        return 0, 0
+    for here, folders, files in os.walk(folder, onerror=shut.append):
+        folders[:] = [name for name in folders if not name.startswith(".")]
+        for name in files:
+            path = Path(here, name)
+            if name == "README.md" or name.startswith(".") or path in used:
+                continue
+            if _says_person(path):
+                damaged += 1
+            else:
+                others += 1
+    return damaged + len(shut), others
+
+
+def read_persons(operations_root):
+    """-> ({person_id: {"key": raw owner_org_id or "", "names": [(field, n, value)]}}, other
+    files): the names on every Person record, and how many files of the people folder are no
+    Person page. Raises InputFailure("discovery") as read_person_keys() does, and
+    InputFailure("person") for a name it cannot read, a record without a full_name, and a page
+    of the people folder that says it is a Person and gives no usable record."""
+    records = sorted(_person_records(operations_root))
+    persons = {pid: {"key": key, "names": _person_names(pid, path)} for pid, path, key in records}
+    damaged, others = _people_folder(operations_root, {path for _pid, path, _key in records})
+    nameless = [pid for pid, person in persons.items() if not any(f == "full_name" for f, _n, _v in person["names"])]
+    found = []
+    if damaged:
+        found.append(f"in the people folder, {damaged} page(s) say they are a Person, or cannot be opened, and give "
+                     f"no usable record (if one is a copy or a note, move it out of the folder, or give it a name "
+                     f"that begins with a dot)")
+    if nameless:
+        found.append(f"{len(nameless)} Person record(s) give no full_name: "
+                     + ", ".join(f"person_id={pid}" for pid in nameless))
+    if found:
+        raise InputFailure("person", detail="; ".join(found))
+    return persons, others
+
+
+# --------------------------------------------------------------------------- #
+# Whose each name is.
+# --------------------------------------------------------------------------- #
 
 class RosterJoin:
-    """The roster's contribution to one run: placed {(placement, value, confidence)}, where
+    """The names of people in one run: placed {(placement, value, confidence)}, where
     placement is a chain head or NEUTRAL; filtered {value: operator|floor|exempt}; rows, the
     per-person and per-line report rows; unassigned, the values placed in `neutral` because
-    no organization owns them (INVALID-KEY, UNASSIGNED, UNATTRIBUTED)."""
+    no organization owns them (INVALID-KEY, UNASSIGNED, UNATTRIBUTED).
+
+    roster_join() fills these for one source. people_join() returns the two sources as one and
+    keeps each: `roster` is the roster's own join, `persons` the Person records'. `equal` holds
+    the values left out because they equal an operator's name, `waiting` the names that wait
+    for the operator's answer [(kind, row, folded value)], and `others` counts the files in the
+    people folder that are no Person page."""
 
     def __init__(self):
         self.placed, self.filtered, self.rows, self.unassigned = set(), {}, [], set()
+        self.roster, self.persons, self.equal, self.waiting, self.others = self, None, set(), [], 0
 
 
 def roster_owner(entry, heads, orgs, head_of, person_keys):
@@ -454,16 +646,144 @@ def roster_context(roster_path, list_path, operations_root, heads, orgs, head_of
     return roster_join(entries, heads, orgs, head_of, person_keys, exempt)
 
 
+PART_OF_OPERATOR, ONE_WORD = "PART-OF-OPERATOR", "ONE-WORD"
+
+
+def _folded(join):
+    return {ascii_fold(value) for _p, value, _c in join.placed}
+
+
+def people_join(entries, persons, heads, orgs, head_of, exempt):
+    """The roster's names and the Person records' names as one RosterJoin. A Person record's
+    name goes where roster_owner() sends its person, through roster_join()'s filters. Three
+    things hold for these names alone, and only for one that nothing settles yet (the roster
+    or an organization's `protection` places it, it is under the floor, or it is exempt; case
+    never counts). A name that equals an operator's is left out. One that is part of an
+    operator's name, and a one-word name, also stand in `waiting`: they stay in `placed`, so
+    --check reads a list without them as not current. And where a name would be new while an
+    operator has no known name, InputFailure("person") is raised, because that operator's own
+    name could not be left out. With no chain head the roster's join is returned as it is."""
+    keys = {pid: person["key"] for pid, person in persons.items()}
+    roster = roster_join(entries, heads, orgs, head_of, keys, exempt)
+    if not heads:
+        return roster
+    held = _folded(roster) | {ascii_fold(v) for head in heads.values() for v, _c in head["entries"]}
+    operators = {head["operator_person_id"] for head in heads.values()}
+    known = {pid: set() for pid in operators}
+    for pid, values in [(pid, [v for _f, _n, v in person["names"]]) for pid, person in persons.items()] + \
+            [(entry["person_id"], [v for v, _n in entry["names"]]) for entry in entries]:
+        if pid in known:
+            known[pid].update(ascii_fold(v) for v in values)
+    operator_names = set().union(*known.values())
+
+    join, kept, left_out = RosterJoin(), [], []
+    for pid in sorted(persons):
+        names = []
+        for field, n, value in persons[pid]["names"]:
+            low, row = ascii_fold(value), f"person_id={pid} field={field} value={n}"
+            if pid not in operators and low not in held and len(value) >= FLOOR and low not in exempt:
+                if low in operator_names:
+                    join.equal.add(value)
+                    left_out.append(f"SKIP operator-name {row}")
+                    continue
+                if any(low in name for name in operator_names):
+                    join.waiting.append((PART_OF_OPERATOR, f"{PART_OF_OPERATOR} {row}", low))
+                elif len(value.split()) < 2:
+                    join.waiting.append((ONE_WORD, f"{ONE_WORD} {row}", low))
+            names.append((value, None))
+        kept.append({"person_id": pid, "line": None, "names": names, "hint": "", "hint_line": None, "forms": []})
+    own = roster_join(kept, heads, orgs, head_of, keys, exempt)
+    if _folded(own) - held:
+        ordinal = _ordinals(heads)
+        for head in sorted(heads):
+            if not known[heads[head]["operator_person_id"]]:
+                raise InputFailure("person", detail=f"the Organization record of organization {ordinal[head]} "
+                                   f"(operator_person_id) holds an id with no name on a Person record or the roster")
+    join.roster, join.persons = roster, own
+    join.placed, join.unassigned = roster.placed | own.placed, roster.unassigned | own.unassigned
+    join.filtered = {**own.filtered, **roster.filtered}
+    join.rows = roster.rows + [row for row in own.rows if row not in roster.rows] + left_out
+    return join
+
+
+def people_context(roster_path, list_path, operations_root, heads, orgs, head_of):
+    """read_roster + read_exempt + read_persons + people_join for one run. Person records are
+    read only when a chain head exists."""
+    entries = read_roster(roster_path)
+    exempt = read_exempt(Path(str(list_path) + ".exempt"))
+    persons, others = read_persons(operations_root) if heads else ({}, 0)
+    join = people_join(entries, persons, heads, orgs, head_of, exempt)
+    join.others = others
+    return join
+
+
 def migration_inputs(workspace_root, operations_root):
     """For add-organization.py --migrate-protection (its D-7 `roster` and `filtered` rows):
     {"list_path", "placed": {value}, "filtered": {value}}, by this generator's own reading of
-    the roster against the Organization records under operations_root. Writes nothing."""
+    the roster and the Person records against the Organization records under operations_root.
+    `placed` holds the names of both sources, `filtered` the roster's alone: its lines are the
+    ones the operator is told to delete. A Person page that stops the generator stops the
+    migration by its class alone; the generator's preview names the record and the field where
+    it can, and otherwise gives a count of pages or the class alone. Writes nothing."""
     _load_dependencies()
     list_path, _ops, roster_path = resolve_paths(workspace_root)
     _n, heads, orgs, head_of = read_records_full(operations_root)
-    join = roster_context(roster_path, list_path, operations_root, heads, orgs, head_of)
+    try:
+        join = people_context(roster_path, list_path, operations_root, heads, orgs, head_of)
+    except InputFailure as exc:
+        if exc.cls == "person":
+            raise InputFailure("person") from None
+        raise
     return {"list_path": list_path, "placed": {v for _p, v, _c in join.placed},
-            "filtered": set(join.filtered)}
+            "filtered": set(join.roster.filtered)}
+
+
+# --------------------------------------------------------------------------- #
+# The names that wait for the operator's answer.
+# --------------------------------------------------------------------------- #
+
+WAITING_SAYS = (
+    (PART_OF_OPERATOR, "the name is part of the operator's own name. To leave it off the list, add it to the "
+                       "exemption file. To put it on the list, add it to the protection of the person's organization. "
+                       "With two or more organizations, a person without an owner key takes an exemption line, or gets "
+                       "the owner key first. Then run again."),
+    (ONE_WORD, "add an ordinary word to the exemption file. When you have read each of these rows, run again with "
+               "--apply --names-read."),
+)
+
+
+def _exemption_line(list_path, workspace_root, env):
+    """Where the exemption file is, and whether it is there. The place is given in a form a
+    shell expands and that names nobody: a setting that moves the list stands there by its
+    name. A list that lies nowhere a setting or the default puts it gets no path."""
+    leaf = "localized-context-needles.txt"
+    if env.get("PMO_LOCALIZED_NEEDLES"):
+        put, place = Path(env["PMO_LOCALIZED_NEEDLES"]), '"${PMO_LOCALIZED_NEEDLES}.exempt"'
+    elif env.get("PMO_INSTANCE_PATH"):
+        put, place = Path(env["PMO_INSTANCE_PATH"], leaf), f'"${{PMO_INSTANCE_PATH}}/{leaf}.exempt"'
+    elif workspace_root:
+        put = Path(f"{workspace_root}/pmo-instance/{leaf}")
+        place = f'"<the folder given with --workspace-root>/pmo-instance/{leaf}.exempt"'
+    else:
+        base = env.get("CLAUDE_WORKSPACE_ROOT") or os.path.join(env.get("HOME", ""), "Claude")
+        put = Path(f"{base}/pmo-instance/{leaf}")
+        place = f'"${{CLAUDE_WORKSPACE_ROOT:-$HOME/Claude}}/pmo-instance/{leaf}.exempt"'
+    if put != Path(list_path):
+        place = 'beside the list, under its name with ".exempt" added'
+    there = "It is there." if os.path.lexists(f"{list_path}.exempt") else (
+        "It is not there yet: copy core/config/localized-context-needles.txt.exempt.example to that path.")
+    return f"  The exemption file is {place}. {there}"
+
+
+def waiting_text(waiting, exemption_line):
+    """The one text of the refusal, and of the preview's word on it. It holds no name."""
+    kinds = {kind for kind, _row, _low in waiting}
+    return "\n".join([
+        f"{len(waiting)} name(s) from Person records wait for the operator's answer; nothing was written",
+        *(f"  {row}" for _kind, row, _low in waiting),
+        *(f"  {kind}: {says}" for kind, says in WAITING_SAYS if kind in kinds),
+        "  An agent reports these rows to the operator. It answers none of them and does not add --names-read.",
+        exemption_line])
 
 
 # --------------------------------------------------------------------------- #
@@ -500,7 +820,7 @@ def parse_list(text):
 def build(heads, current_entries, roster=()):
     """-> (text, {(org, conf, line)}). Record blocks by head id, high before fuzzy, then the
     neutral block: every current entry line no record owns, kept byte for byte. `roster` is
-    RosterJoin.placed: a roster name placed under a head joins that head's entries, and one
+    RosterJoin.placed: a person's name placed under a head joins that head's entries, and one
     placed in `neutral` joins the neutral block unless a record block holds it."""
     out = [MARKER, *GENERATED_COMMENTS]
     triples = set()
@@ -651,23 +971,32 @@ def _denom(organizations, heads, triples, list_state, unassigned=0):
 
 
 def _unassigned(join, triples):
-    """roster-unassigned: the distinct roster names the run leaves in `neutral` because no
+    """roster-unassigned: the distinct names of people the run leaves in `neutral` because no
     organization owns them (a name a record block also holds is not counted). 0 with no
     chain head, where `neutral` is rule 2's placement, not an unassigned outcome."""
     owned = {line for org, _c, line in triples if org != NEUTRAL}
     return len(join.unassigned - owned)
 
 
-def _roster_lines(join, unassigned):
-    """Preview and --apply only: the per-person and per-line rows, the filter counts by
-    class, and the roster-unassigned line. Names a person_id or a line number, never a name."""
+def _people_lines(join, unassigned):
+    """Preview and --apply only: the per-person and per-line rows, the counts of each source
+    by class, the other files in the people folder, and the roster-unassigned line. Names a
+    person_id or a line number, never a name."""
     out = [f"  {row}" for row in join.rows]
-    if join.placed or join.filtered:
-        by = {cls: sum(1 for c in join.filtered.values() if c == cls) for cls in ("operator", "floor", "exempt")}
-        out.append(f"  roster: {len({v for _p, v, _c in join.placed})} name(s) placed; filtered: "
-                   f"{by['operator']} operator, {by['floor']} under five characters, {by['exempt']} exempt")
+    for word, source in (("roster", join.roster), ("person records", join.persons)):
+        if source is None or not (source.placed or source.filtered or source is join.persons and join.equal):
+            continue
+        by = {cls: sum(1 for c in source.filtered.values() if c == cls) for cls in ("operator", "floor", "exempt")}
+        placed, beyond, equal = {v for _p, v, _c in source.placed}, "", ""
+        if source is join.persons:
+            beyond = f", {len({ascii_fold(v) for v in placed} - _folded(join.roster))} not on the roster"
+            equal = f"{len(join.equal)} equal to an operator's name, "
+        out.append(f"  {word}: {len(placed)} name(s) placed{beyond}; filtered: {by['operator']} operator, {equal}"
+                   f"{by['floor']} under five characters, {by['exempt']} exempt")
+    if join.others:
+        out.append(f"  people folder: {join.others} other file(s), not read for names")
     if unassigned:
-        out.append(f"  roster-unassigned: {unassigned} roster name(s) are in the neutral block and "
+        out.append(f"  roster-unassigned: {unassigned} name(s) of people are in the neutral block and "
                    f"belong to no organization until their owner is keyed")
     return out
 
@@ -686,7 +1015,7 @@ def _run(args):
         # Zero records: the DENOM row alone, before the roster is read (W3-D6: unchanged).
         if organizations == 0:
             return EXIT_CLEAN, [_denom(0, {}, set(), _list_state_no_raise(list_path))], []
-        join = roster_context(roster_path, list_path, operations_root, heads, orgs, head_of)
+        join = people_context(roster_path, list_path, operations_root, heads, orgs, head_of)
         if not os.path.isfile(list_path):
             current_text, list_state = None, "absent"
         else:
@@ -705,7 +1034,7 @@ def _run(args):
         return (EXIT_FINDINGS if len(rows) > 1 else EXIT_CLEAN), rows, []
 
     mode = "apply" if args.apply else "preview"
-    join = roster_context(roster_path, list_path, operations_root, heads, orgs, head_of)
+    join = people_context(roster_path, list_path, operations_root, heads, orgs, head_of)
     # D-6: with zero records, a roster that yields a name after the filters is still written,
     # into the neutral block (refusal (a) cannot fire: there is no head).
     if organizations == 0 and not join.placed:
@@ -747,7 +1076,18 @@ def _run(args):
     old_text = _read_text(list_path) if os.path.lexists(list_path) else None
     _is_gen, cur_triples, cur_entries = parse_list(old_text or "")
     text, new_triples = build(heads, cur_entries, join.placed)
-    out.extend(_roster_lines(join, _unassigned(join, new_triples)))
+    out.extend(_people_lines(join, _unassigned(join, new_triples)))
+    # A name that is on the list already is not asked about: nothing is missing then.
+    listed = {ascii_fold(line) for line in cur_entries}
+    waiting = [entry for entry in join.waiting if entry[2] not in listed]
+    if args.names_read:
+        out.extend(f"  {row}" for kind, row, _low in waiting if kind == ONE_WORD)
+        waiting = [entry for entry in waiting if entry[0] != ONE_WORD]
+    if waiting:
+        refusals.append(waiting_text(waiting, _exemption_line(list_path, args.workspace_root, os.environ)))
+        if args.apply:
+            raise Refusal(refusals[-1])
+        out.append(f"  --apply would refuse: {refusals[-1]}")
     neutral_n = sum(1 for org, _c, _l in new_triples if org == NEUTRAL)
     out.append(f"  neutral block: {neutral_n} entr(ies)")
     ch = plan_changes(cur_triples, cur_entries, new_triples)
@@ -775,28 +1115,37 @@ def main(argv=None):
       MISSING relationship=<employer|client> state=<active|closed|archived>
       STALE reason=<list-absent|legacy-list|differs> would-add=<a> would-demote=<d> would-move=<m>
     STALE iff the (org, conf, line) set differs from build()'s or the marker is absent (a
-    reorder is not stale). Exit 1 iff any MISSING or STALE row. <u> counts the distinct
-    roster names left in `neutral` because no organization owns them; it is a count only.
-    --check prints no roster row: the per-person and per-line rows are preview's and
-    --apply's. With zero records --check prints the DENOM row alone and exits 0, whatever the
+    reorder is not stale). Exit 1 iff any MISSING or STALE row. <u> counts the distinct names
+    of people left in `neutral` because no organization owns them; it is a count only.
+    --check prints no row on a person: the per-person and per-line rows are preview's and
+    --apply's. A name that waits for the operator's answer makes the list STALE. With zero records --check prints the DENOM row alone and exits 0, whatever the
     folder, list or roster state: zero records is a withheld verdict for the caller to report."""
     parser = argparse.ArgumentParser(
         prog="generate-protection-needles.py",
-        description="Generate the localized-context needle list from the Organization records "
-                    "and the people roster.")
+        description="Generate the localized-context needle list from the Organization records, "
+                    "the Person records and the people roster.")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--apply", action="store_true", help="write the list (preview is the default)")
     group.add_argument("--check", action="store_true", help="report coverage and staleness (Check 84)")
+    parser.add_argument("--names-read", action="store_true",
+                        help="with --apply: the operator has read each ONE-WORD row (never an agent's to set)")
     parser.add_argument("--workspace-root", help="resolve every path against this workspace root")
     args = parser.parse_args(argv)
+    if args.names_read and not args.apply:
+        parser.error("--names-read goes with --apply only")
     try:
         code, out, err = _run(args)
     except InputFailure as exc:
         print(f"INPUT-FAILURE class={exc.cls}")
         if exc.detail and not args.check:
-            line, field, what = exc.detail
-            print(f"generate-protection-needles: the roster's line {line} ({field}) holds {what}; "
-                  f"nothing written", file=sys.stderr)
+            if exc.cls == "person":
+                what = exc.detail
+            else:
+                line, field, held = exc.detail
+                what = f"the roster's line {line} ({field}) holds {held}"
+            print(f"generate-protection-needles: {what}; nothing written", file=sys.stderr)
+            if exc.cls == "person":                       # it can name a person_id
+                print(PASTE_WARNING, file=sys.stderr)
         return EXIT_INPUT
     except Refusal as exc:
         print(f"refused: {exc}")

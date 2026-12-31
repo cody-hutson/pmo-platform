@@ -242,14 +242,23 @@ Options:
                           core/settings.json.template into the USER-scope settings
                           surface, so sessions rooted in the repo, in a worktree, or
                           anywhere outside the workspace project root resolve the
-                          hooks at all (#4436). Merges the PreToolUse object ONLY --
-                          never SessionStart, never Stop, never any non-hooks key --
-                          and preserves every unrelated key already in the target.
-                          Idempotent. Deliberately NOT part of any other flow: it
-                          writes outside the workspace root and it turns enforcement
-                          on for sessions that previously had none, so it is an
-                          explicit operator act, ordered AFTER script-allowlist
-                          reconciliation. Backs the target up before writing.
+                          hooks at all (#4436). Merges the PreToolUse object ONLY,
+                          and saves the list of its entries in the workspace's
+                          install record -- never SessionStart, never Stop, never
+                          any non-hooks key -- and preserves every unrelated key
+                          already in the target. An entry that is not the platform's
+                          stays, with its matcher, and is named. A platform entry
+                          that was edited is reset. One the platform dropped is
+                          removed if an earlier run wrote it. Idempotent: a run with
+                          nothing to change leaves the settings file as it is.
+                          Deliberately NOT part of any other flow: it writes outside
+                          the workspace root and it turns enforcement on for sessions
+                          that previously had none, so it is an explicit operator
+                          act, ordered AFTER script-allowlist reconciliation. Copies
+                          the target to .pmo-bak first; later runs that change
+                          something write .pmo-bak-<time>-<pid>. No copy is ever
+                          overwritten. With --dry-run it names what it would keep
+                          and remove.
   --user-settings PATH    User-scope settings file (default:
                           ${HOME}/.claude/settings.json; can also be set via
                           PMO_USER_SETTINGS_FILE env var). Used by integration tests
@@ -3664,6 +3673,7 @@ write_state_file() {
   S_DIRS_FILE="${DIRS_CREATED_FILE}" \
   S_SETTINGS_TEMPLATE_SHA="${SETTINGS_TEMPLATE_SHA}" \
   S_SETTINGS_INSTALLED_SHA="${SETTINGS_INSTALLED_SHA}" \
+  S_WIRING_PAIRS="$(jq -c '.hook_wiring_pairs // empty' "${STATE_FILE}" 2>/dev/null || true)" \
   S_OUT="${STATE_FILE}" \
   python3 -c '
 import json
@@ -3714,6 +3724,8 @@ state = {
 }
 if not state["source_repo_path_source"]:
     del state["source_repo_path_source"]
+if env.get("S_WIRING_PAIRS"):
+    state["hook_wiring_pairs"] = json.loads(env["S_WIRING_PAIRS"])
 
 out_path = env["S_OUT"]
 os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
@@ -4510,6 +4522,91 @@ PY
   INSTALL_COMPLETE=1
 }
 
+# TWIN COPY — byte-identical in docs/scripts/setup-workspace.sh and
+# docs/scripts/validate-install.sh. Edit both or neither; the arm
+# [one-rule-in-both-scripts] in core/deploy/tests/test_validate_install.sh compares them.
+#
+# "This PreToolUse entry is the platform's": a bare command, no arguments, to a script
+# whose name the platform knows, in this workspace's hooks folder, or in the hooks folder
+# of a workspace that moved. An entry counts as moved when the disk shows that its workspace
+# folder is not there: the folder that held it is there and can be searched, and is not
+# /Volumes. A workspace that is there, or that is only out of reach, has not moved. A
+# workspace on a drive that is not connected can look moved.
+# This is what the install check GRADES. The step takes out less: see merge() in
+# setup-workspace.sh.
+# No apostrophe inside the string.
+# BEGIN TWIN: platform_hook_rule
+PLATFORM_HOOK_RULE='
+import json, os
+
+HOOKS = "/.claude/hooks"
+SHELL = set("\x22\x24\x27\x5c\x60")  # quote marks, dollar, backslash, backtick
+
+def pre_list(data):
+    hooks = data.get("hooks") if isinstance(data, dict) else 0
+    hooks = {} if hooks is None else hooks
+    pre = hooks.get("PreToolUse") if isinstance(hooks, dict) else 0
+    pre = [] if pre is None else pre
+    if not isinstance(pre, list) or not all(
+            isinstance(g, dict) and isinstance(g.get("hooks") or [], list) for g in pre):
+        raise ValueError("hooks.PreToolUse is not a list of matcher groups")
+    return pre
+
+def entries(pre):
+    return [(g.get("matcher"), h) for g in pre for h in g.get("hooks") or []]
+
+def known_names(repo, state):
+    known = set()
+    try:
+        with open(os.path.join(repo, "core/settings.json.template")) as f:
+            known |= {os.path.basename(h["command"]) for _, h in entries(pre_list(json.load(f)))}
+    except Exception:
+        pass
+    try:
+        known |= {n for n in os.listdir(os.path.join(repo, "core/hooks")) if n.endswith(".sh")}
+    except OSError:
+        pass
+    try:
+        with open(state) as f:
+            known |= set(json.load(f)["hook_checksums"])
+    except Exception:
+        pass
+    return known
+
+def runnable(path):
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+def dead(command):
+    # Nothing at this absolute path can run: neither the whole text nor its first word.
+    # A path that somebody quoted for the shell cannot be judged, so it is not dead.
+    return (os.path.isabs(command) and not SHELL & set(command)
+            and not runnable(command) and not runnable(command.split()[0]))
+
+def place(h, ws):
+    # Where a bare command into a .claude/hooks folder points: "here", "moved" or
+    # "elsewhere". None for every other entry.
+    c = h.get("command") if isinstance(h, dict) else None
+    if not isinstance(c, str) or h.get("type") != "command" or h.get("args"):
+        return None
+    folder = os.path.dirname(c)
+    if not folder.endswith(HOOKS):
+        return None
+    here = ws + HOOKS
+    if folder == here:
+        return "here"
+    if os.path.isdir(folder):
+        return "here" if os.path.isdir(here) and os.path.samefile(folder, here) else "elsewhere"
+    old = folder[:-len(HOOKS)]
+    held_by = os.path.dirname(old)
+    gone = (not os.path.lexists(old) and os.path.isdir(held_by)
+            and os.access(held_by, os.X_OK) and held_by != "/Volumes")
+    return "moved" if gone and dead(c) else "elsewhere"
+
+def is_platform(h, known, ws):
+    return place(h, ws) in ("here", "moved") and os.path.basename(h["command"]) in known
+'
+# END TWIN: platform_hook_rule
+
 # --- Section 22c: Re-home the PreToolUse hook wiring to user scope (#4436) ---
 # THE ENFORCEMENT POINT FOR THE SPAWNED-SESSION PATH.
 #
@@ -4556,8 +4653,10 @@ PY
 #      so an unqualified id resolves to several unrelated items, and this one matched
 #      none of them. Cite such ids as "<release> AI-NNN" or not at all.)
 #
-# Idempotent, backup-first, and reversible: delete the PreToolUse key from the target
-# (or restore the .bak) and the prior posture returns immediately.
+# Idempotent, backup-first, and reversible: restore the copy the run names. To take only the
+# platform's hooks out, run it with --dry-run and delete the entries under this workspace's
+# hooks folder that it does not name as kept. Never the whole key: the operator's own hooks
+# can be in it, and an entry of theirs can point into that folder too.
 rehome_pretooluse_wiring() {
   local template="${SOURCE_REPO}/core/settings.json.template"
   local target="${USER_SETTINGS}"
@@ -4571,100 +4670,180 @@ rehome_pretooluse_wiring() {
   info "  source: ${template} (PreToolUse object only)"
   info "  target: ${target}"
 
-  if [ "${DRY_RUN}" -eq 1 ]; then
-    info "[dry-run] would merge the PreToolUse object into ${target} (all other keys preserved)"
-    return 0
-  fi
+  local mode="apply" copy=""
+  if [ "${DRY_RUN}" -eq 1 ]; then mode="plan"; fi
 
-  if [ -f "${target}" ]; then
-    cp "${target}" "${target}.pmo-bak"
-    info "Backed up existing settings → ${target}.pmo-bak"
-  fi
+  copy="$(python3 -c "${PLATFORM_HOOK_RULE}"'
+import re, shutil, sys, tempfile, time
 
-  python3 -c '
-import json, os, re, sys
+mode, target_path, ws, repo, state = sys.argv[1:6]
+tag = "[dry-run] " if mode == "plan" else ""
 
-template_path, target_path, ws_root = sys.argv[1], sys.argv[2], sys.argv[3]
+def say(text, level="INFO"):
+    sys.stderr.write("{}: {}{}\n".format(level, tag, text))
 
-with open(template_path, "r") as f:
-    raw = f.read()
-
-# The PreToolUse commands carry exactly one token; resolve it the same way
-# substitute_template does (literal str.replace, no sed metacharacter hazards).
-raw = raw.replace("[CLAUDE_WORKSPACE_ROOT]", ws_root)
-tmpl = json.loads(raw)
-
-pre = tmpl.get("hooks", {}).get("PreToolUse")
-if not pre:
-    sys.stderr.write("FATAL: template has no hooks.PreToolUse object\n")
+def stop(text):
+    say(text, "FATAL")
     sys.exit(1)
 
-# Refuse to install an unresolved token into a live settings surface: an unresolved
-# command path is a wired hook that can never execute -- a silent enforcement hole.
-unresolved = sorted(set(re.findall(r"\[(?:OPERATOR|CLAUDE|COWORK)_[A-Z_]+\]", json.dumps(pre))))
+def pair(matcher, h):
+    return (matcher or "", os.path.basename(h["command"]))
+
+def show(matcher, h):
+    # A command, an address without its query, or the type. Never headers or a prompt.
+    h = h if isinstance(h, dict) else {}
+    what = h.get("command") or str(h.get("url") or "").split("?")[0]
+    what = what or "{} hook".format(h.get("type") or "unreadable")
+    return "[{}] {}".format(matcher or "*", " ".join(str(what).split())[:200])
+
+def why(h, known, ws):
+    where = place(h, ws)
+    if where == "here" and is_platform(h, known, ws):
+        return ("a platform script under a matcher the template does not have; "
+                "delete it if you did not add it")
+    if where and dead(h["command"]):
+        return "nothing at that path can run; delete it if you moved that workspace"
+    return "not a platform hook of this workspace"
+
+def merge(have, want, saved, ws):
+    # Take out an entry only when its matcher and script are a pair the template has, or
+    # one an earlier run of this step wrote here. The saved list speaks for this workspace
+    # only. Anything else stays: a bare difference cannot tell an entry the platform
+    # dropped from one the operator added (ADR-121).
+    template = {pair(m, h) for m, h in entries(want)}
+    ours = {"here": template | saved, "moved": template}
+    keep, gone, added = [], [], entries(want)
+    for g in have:
+        m, hooks, rest = g.get("matcher"), g.get("hooks") or [], []
+        for h in hooks:
+            pairs = ours.get(place(h, ws))
+            if not pairs or pair(m, h) not in pairs:
+                rest.append(h)
+            elif (m, h) in added:
+                added.remove((m, h))
+            else:
+                gone.append((m, h))
+        if len(rest) == len(hooks):
+            keep.append(g)
+        elif rest:
+            keep.append({**g, "hooks": rest})
+    return want + keep, entries(keep), gone, added
+
+def text(data):
+    return (json.dumps(data, indent=2) + "\n").encode("utf-8")
+
+def put(path, data, like):
+    # Into an owner-only file beside the real one, then renamed: a run that is cut off
+    # leaves the old file or the new one, never half of one. A link stays a link.
+    path = os.path.realpath(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".pmo-tmp-", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        if os.path.exists(like):
+            shutil.copymode(like, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+with open(os.path.join(repo, "core/settings.json.template")) as f:
+    raw = f.read().replace("[CLAUDE_WORKSPACE_ROOT]", ws)
+want = pre_list(json.loads(raw))
+if not want:
+    stop("template has no hooks.PreToolUse object")
+# An unresolved command path is a wired hook that can never run.
+unresolved = sorted(set(re.findall(r"\[(?:OPERATOR|CLAUDE|COWORK)_[A-Z_]+\]", json.dumps(want))))
 if unresolved:
-    sys.stderr.write("FATAL: unresolved token(s) in PreToolUse object: {}\n".format(", ".join(unresolved)))
-    sys.exit(1)
+    stop("unresolved token(s) in PreToolUse object: " + ", ".join(unresolved))
 
-target = {}
-if os.path.exists(target_path):
-    with open(target_path, "r") as f:
-        body = f.read().strip()
-    if body:
-        try:
-            target = json.loads(body)
-        except json.JSONDecodeError as e:
-            sys.stderr.write("FATAL: existing {} is not valid JSON: {}\n".format(target_path, e))
-            sys.exit(1)
-    if not isinstance(target, dict):
-        sys.stderr.write("FATAL: existing {} is not a JSON object\n".format(target_path))
-        sys.exit(1)
+# Read and judge the target before anything is copied or written, so a damaged file
+# never becomes a copy.
+existed, body = os.path.exists(target_path), b""
+try:
+    if existed:
+        with open(target_path, "rb") as f:
+            body = f.read()
+    target = json.loads(body.decode("utf-8")) if body.strip() else {}
+    have = pre_list(target)
+except (OSError, ValueError) as e:
+    stop("existing {} cannot be used: {}. Nothing was written.".format(target_path, e))
 
-before = json.dumps(target, sort_keys=True)
+record, saved = None, set()
+try:
+    with open(state) as f:
+        record = json.load(f)
+    saved = {(m, n) for m, n in record.get("hook_wiring_pairs") or []}
+except Exception:
+    pass
+if not isinstance(record, dict):
+    record = None
+    say("the install record {} cannot be read. An entry the platform no longer has cannot be "
+        "told from one of your own, so it is kept, and this run cannot save its list of "
+        "platform entries".format(state), "WARN")
 
-# MERGE, never clobber. Only hooks.PreToolUse is written; every other top-level key
-# and every other hook EVENT already present in the target is preserved untouched.
-hooks = target.get("hooks")
-if not isinstance(hooks, dict):
-    hooks = {}
-hooks["PreToolUse"] = pre
-target["hooks"] = hooks
+known = known_names(repo, state)
+merged, kept, gone, added = merge(have, want, saved, ws)
+for m, h in kept:
+    say("kept, {}: {}".format(why(h, known, ws), show(m, h)))
+for m, h in gone:
+    say("platform entry removed or reset to the template: " + show(m, h))
+hooks = dict(target.get("hooks") or {}, PreToolUse=merged)
+# The entries decide, not their order: hooks run in parallel, so order has no effect.
+changed = bool(added or gone)
+say("platform entries: {} in {} matcher group(s); {} added, {} removed or reset; {} other hook(s) kept".format(
+    len(entries(want)), len(want), len(added), len(gone), len(kept)))
+say("preserved top-level keys: {}".format(", ".join(sorted(k for k in target if k != "hooks")) or "(none)"))
+say("preserved hook events: {}".format(", ".join(sorted(k for k in hooks if k != "PreToolUse")) or "(none)"))
 
-after = json.dumps(target, sort_keys=True)
+if changed and mode == "apply":
+    copy = target_path + ".pmo-bak"
+    if os.path.lexists(copy):
+        # The first copy is never overwritten, and no later one is either.
+        copy += time.strftime("-%Y%m%dT%H%M%SZ-", time.gmtime()) + str(os.getpid())
+    try:
+        if existed:
+            put(copy, body, target_path)
+            say("Backed up existing settings to " + copy)
+        put(target_path, text(dict(target, hooks=hooks)), target_path)
+    except OSError as e:
+        stop("could not write: {}. The settings file was not changed.".format(e))
+    if existed:
+        print(copy)
 
-os.makedirs(os.path.dirname(target_path) or ".", exist_ok=True)
-with open(target_path, "w") as f:
-    json.dump(target, f, indent=2)
-    f.write("\n")
-
-groups = len(pre)
-regs = sum(len(g.get("hooks", [])) for g in pre)
-scripts = sorted({h.get("command", "").rsplit("/", 1)[-1] for g in pre for h in g.get("hooks", [])})
-sys.stderr.write("INFO: PreToolUse re-homed: {} matcher group(s), {} registration(s), {} distinct script(s)\n".format(groups, regs, len(scripts)))
-sys.stderr.write("INFO: preserved top-level keys: {}\n".format(", ".join(sorted(k for k in target if k != "hooks")) or "(none)"))
-sys.stderr.write("INFO: preserved hook events: {}\n".format(", ".join(sorted(k for k in hooks if k != "PreToolUse")) or "(none)"))
-sys.stderr.write("INFO: result: {}\n".format("unchanged (idempotent re-run)" if before == after else "updated"))
-' "${template}" "${target}" "${WORKSPACE_ROOT}" || {
+# After the settings file, never before it: a list saved for a write that then failed would
+# cost a dropped entry its proof. One key in an existing record, and never a new record: one
+# without a schema version would send the next install into guided recovery.
+pairs = sorted(list(p) for p in {pair(m, h) for m, h in entries(want)})
+if mode == "apply" and record is not None and record.get("hook_wiring_pairs") != pairs:
+    try:
+        put(state, text(dict(record, hook_wiring_pairs=pairs)), state)
+        say("saved the list of platform entries in " + state)
+    except OSError as e:
+        say("could not save the list of platform entries: {}. A later run keeps and names an "
+            "entry the platform has dropped".format(e), "WARN")
+say("result: " + ("unchanged (idempotent re-run)" if not changed else
+                  "would be updated" if mode == "plan" else "updated"))
+' "${mode}" "${target}" "${WORKSPACE_ROOT}" "${SOURCE_REPO}" "${STATE_FILE}")" || {
     err "PreToolUse re-home failed: ${template} → ${target}"
     exit 74
   }
+  if [ "${mode}" = "plan" ]; then return 0; fi
 
   # Verify rather than assert: every wired command must exist and be executable, or the
   # wiring is a claimed control that cannot fire (the #4449 partial-install class, which
   # becomes load-bearing the moment this wiring goes live).
   local unresolvable
-  unresolvable="$(python3 -c '
-import json, os, sys
-with open(sys.argv[1]) as f:
-    data = json.load(f)
-bad = []
-for g in data.get("hooks", {}).get("PreToolUse", []):
-    for h in g.get("hooks", []):
-        c = h.get("command", "")
-        if not (os.path.exists(c) and os.access(c, os.X_OK)):
-            bad.append(c)
-print("\n".join(sorted(set(bad))))
-' "${target}")"
+  unresolvable="$(python3 -c "${PLATFORM_HOOK_RULE}"'
+import sys
+path, ws, repo, state = sys.argv[1:5]
+with open(path) as f:
+    pre = pre_list(json.load(f))
+known = known_names(repo, state)
+ours = {h["command"] for _, h in entries(pre) if is_platform(h, known, ws)}
+print("\n".join(sorted(c for c in ours if not runnable(c))))
+' "${target}" "${WORKSPACE_ROOT}" "${SOURCE_REPO}" "${STATE_FILE}")"
   if [ -n "${unresolvable}" ]; then
     warn "Re-homed wiring references command(s) that do not exist or are not executable:"
     printf '%s\n' "${unresolvable}" | while IFS= read -r line; do
@@ -4678,12 +4857,16 @@ print("\n".join(sorted(set(bad))))
   info ""
   info "Enforcement is now live for sessions rooted anywhere under ${WORKSPACE_ROOT}."
   info "Sessions outside that root remain uncovered (core/hooks/lib/scope-guard.sh, layer 3)."
-  info "To revert: remove the PreToolUse key from ${target}, or restore ${target}.pmo-bak"
+  if [ -n "${copy}" ]; then
+    info "To undo this run: put ${copy} back over ${target}. That also takes back any later change to that file."
+  fi
+  info "To take the platform hooks out: run this command with --dry-run, then delete from hooks.PreToolUse in ${target} the entries under ${WORKSPACE_ROOT}/.claude/hooks/ that it does not name as kept. Compare the matcher too."
+  info "Do not delete the whole PreToolUse key: your own hooks can be in it."
 }
 
 rehome_hook_wiring_flow() {
   INSTALL_MODE="rehome-hook-wiring"
-  info "REHOME-HOOK-WIRING flow — merge the PreToolUse object into the user-scope settings surface only"
+  info "REHOME-HOOK-WIRING flow — merge the PreToolUse object into the user-scope settings file, and save the list of its entries in the install record"
   if [ ! -d "${WORKSPACE_ROOT}/.claude/hooks" ]; then
     err "No deployed hooks at ${WORKSPACE_ROOT}/.claude/hooks — run a full setup-workspace.sh first."
     exit 1

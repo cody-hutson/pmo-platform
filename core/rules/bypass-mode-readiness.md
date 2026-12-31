@@ -22,7 +22,7 @@ Beyond the ten security hooks, this registry also documents one **workflow-class
 | Hook | Scope |
 |---|---|
 | [`block-autonomy-ceiling.sh` (BLOCK-AUTONOMY-001..099)](#block-autonomy-ceilingsh-block-autonomy-001099) | Autonomy-tier ceiling enforcement: an irreducible Tier-0 always-block floor (governance-file writes, cross-domain bridge writes **into** the tracked platform repository or a clone of it, and git repository creation or publication from the operations workspace) · a mode-gated layer-discipline signal on the converse cross-domain direction · a ceiling check that blocks an action whose required Autonomy Tier exceeds the resolved `[automation].automation_level`. Composes with (does not duplicate) the destructive / fs-boundary / rm safety hooks — it adds the autonomy-tier dimension they do not gate. |
-| [`block-credential-reads.sh` (BLOCK-CREDENTIAL-READ-001..006)](#block-credential-readssh-block-credential-read-001006) | Claude Read-tool access to ~/.ssh, ~/.aws, ~/.config/gh, .env variants, id_rsa, *.pem, *.key |
+| [`block-credential-reads.sh` (BLOCK-CREDENTIAL-READ-001..006)](#block-credential-readssh-block-credential-read-001006) | Claude Read-tool access to ~/.ssh, ~/.aws, ~/.config/gh, .env variants, SSH private keys, and the key and credential files listed under rule 006 |
 | [`block-destructive.sh` (BLOCK-DESTRUCTIVE-001..024)](#block-destructivesh-block-destructive-001024) | Destructive git ops, rm -rf catastrophic paths, primary-write guard, tamper resistance, script-exec ban, commit-time PII-guard skip |
 | [`block-egress.sh` (BLOCK-EGRESS-001..013)](#block-egresssh-block-egress-001013) | Credential reads via Bash, network upload (curl/wget/gh gist), network tools (nc/scp/ssh), WebFetch domain allowlist |
 | [`block-fs-boundary.sh` (BLOCK-FS-BOUNDARY-001..004)](#block-fs-boundarysh-block-fs-boundary-001004) | Workspace-boundary scoping for Bash file commands beyond settings.deny coverage (cat/head/tail/sed); file-read (cat/head/tail/less/more/base64/xxd/od/hexdump/strings) + file-write (cp/mv/tee/dd) source+target; resolved-path prefix-match against `.claude/fs-boundary-allowlist.txt`; expansion-bearing operands dispositioned by an ordered guard cascade over their literal spans (refuse the ambiguous, the operands whose path only an evaluation produces — `$(`, a backtick, a parameter-transformation operator's shape — and the traversing, classify a decidable prefix, admit-and-record the undecidable) |
@@ -85,8 +85,8 @@ The cwd input is the resolved working directory described in the parity paragrap
 |---|---|
 | Hook | `.claude/hooks/block-credential-reads.sh` |
 | Matcher | Read |
-| Scope | Claude Read-tool access to ~/.ssh, ~/.aws, ~/.config/gh, .env variants, id_rsa, *.pem, *.key |
-| Mode | Always-enforce (high-confidence, narrow rules, low false-positive risk; not gated by `.claude/hooks/.mode`) |
+| Scope | Claude Read-tool access to ~/.ssh, ~/.aws, ~/.config/gh, .env variants, SSH private keys, and the key and credential files listed under rule 006 |
+| Mode | Always-enforce (narrow rules: each names a file, a file ending or a tool's own folder; not gated by `.claude/hooks/.mode`) |
 
 ### Rule registry
 
@@ -95,11 +95,22 @@ The cwd input is the resolved working directory described in the parity paragrap
 | BLOCK-CREDENTIAL-READ-001 | Read of `~/.ssh/*` (allows `.pub` public keys) |
 | BLOCK-CREDENTIAL-READ-002 | Read of `~/.aws/*` credentials |
 | BLOCK-CREDENTIAL-READ-003 | Read of `~/.config/gh/*` auth config |
-| BLOCK-CREDENTIAL-READ-004 | Read of `.env` variants (allows `.env.example` / `.env.sample` / `.env.template`) |
+| BLOCK-CREDENTIAL-READ-004 | Read of `.env` and its variants (`local`, `*.local`, `dev`, `development`, `test`, `testing`, `qa`, `uat`, `stage`, `staging`, `prod`, `production`, `secret`, `secrets`, `keys`, `bak`, `backup`, `orig`, `old`), and `.envrc` (allows `.env.example` / `.env.sample` / `.env.template`) |
 | BLOCK-CREDENTIAL-READ-005 | Read of SSH private keys outside `~/.ssh` |
-| BLOCK-CREDENTIAL-READ-006 | Read of `*.pem` / `*.key` / `*.p12` / `*.pfx` / `*.keystore` |
+| BLOCK-CREDENTIAL-READ-006 | Read of a key file, a tool's stored login, a credential file, or a file that stores secrets. The names are listed below |
 
-This hook is Read-tool-matched, not Bash-verb-anchored — the absolute-path-prefix bypass is structurally irrelevant to it, and it performs no path normalization (regex/prefix matchers that need no symlink/`..` resolution). See [`§ Known Limitations`](bypass-mode-readiness.md) for the ssh-agent-socket side-channel residual (this hook gates *file reads* of credential paths, not *use of a key already loaded into the OS ssh-agent socket*).
+### What rule 006 covers
+
+| Kind | Names |
+|---|---|
+| Key files | `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.keystore`, `*.jks`, `*.ppk`, `AuthKey_*.p8` |
+| Stored logins | `~/.npmrc`, `.pypirc`, `.netrc`, `_netrc`, `.git-credentials`, `.pgpass`, `.my.cnf`, `.htpasswd`, `.docker/config.json`, `.kube/config`, `kubeconfig`, `.config/gcloud/*`, `.azure/msal_token_cache.*`, `.azure/service_principal_entries.*`, `.azure/accessTokens.json`, `.gnupg/*` |
+| Credential files | `credentials`, `credentials.json`, `credentials.toml`, `credentials.xml`, `credentials.tfrc.json`, `client_secret.json`, `client_secrets.json`, `client_secret_*.apps.googleusercontent.com.json`, `service-account.json`, `service_account.json`, `service-account-key.json`, `service_account_key.json` |
+| Files that store secrets | `config/secrets.yml`, `.streamlit/secrets.toml`, `secrets.json`, `terraform.tfvars`, `*.tfstate`, `*.tfstate.backup`, `*.kdbx`, `*.ovpn` |
+
+This rule refuses the names listed here. The list is not complete: the rules don't refuse every way to name such a file. A listed file is refused whether or not it holds a secret. A template beside a name that is written out whole, such as `.pgpass.example`, still opens. An entry with a star covers everything that the star takes, templates included, except the allowed names. When a file that holds nothing secret is refused, open it yourself and give Claude the part it needs. The other way is a restart with every security hook off for that session: see [`§ CLAUDE_HOOK_BYPASS — Escape Hatch Usage`](bypass-mode-readiness.md).
+
+This hook is Read-tool-matched, not Bash-verb-anchored — the absolute-path-prefix bypass is structurally irrelevant to it, and it performs no path normalization: the hook judges the path as it is handed over. Every rule ignores letter case, as a macOS disk does. The allowed names stay exact. See [`§ Known Limitations`](bypass-mode-readiness.md) for the ssh-agent-socket side-channel residual (this hook gates *file reads* of credential paths, not *use of a key already loaded into the OS ssh-agent socket*).
 
 ## `block-destructive.sh` (BLOCK-DESTRUCTIVE-001..024)
 
@@ -631,7 +642,7 @@ The first rule that fires decides. **From** is the smallest number of Organizati
 
 **Operator acts are a table.** Each act is one line: the tools that perform it, the options that make it an act, and a test of its scope. A command is read as sent and again with its quotes and backslashes removed, so an option split by quoting is still seen.
 
-**Fail direction.** A missing dependency helper or `jq` denies under `enforce` and degrades with a notice under `warn` or `off`, as in the rest of the mode-capable cohort. A scan core that is missing or fails is `007`. So is a protection list that cannot be used in full: the entries that can be read are still scanned, and a hit in one of them still decides. The operator-act rules need no part of it.
+**Fail direction.** A missing dependency helper or `jq` denies under `enforce` and degrades with a notice under `warn` or `off`, as in the rest of the mode-capable cohort. A scan core that is missing or fails is `007`. So is a protection list that cannot be used in full: the entries that can be read are still scanned, and a hit in one of them still decides. The operator-act rules need no part of it. When a workspace setting, `CLAUDE_WORKSPACE_ROOT` or `PMO_SCOPE_GUARD_ROOT`, names a folder that was not found, the guard may not have run its checks. The sign is a notice and a `WORKSPACE-MISSING` line in `.claude/hooks/hook-errors.log`, one a day, or more when calls come at the same moment. Both name the two settings and carry nothing of their values or of the call. A missing line is no proof that the setting is right.
 
 **What a row holds.** `org-write-guard-warn-log.jsonl` holds the rows of dial-tier rules at `warn`; `block-log.jsonl` holds every refusal. A row carries the rule, the tool, a reason and a cause from a fixed vocabulary, and a digest. The digest is `-` when the evidence is a path that carries an entry, because a digest of a short path can be matched by guessing. When a row cannot be written, the message says that it is the only record. No row and no message names an organization, an entry, a path or a command.
 
@@ -648,7 +659,7 @@ What the guard does not see, and what shows it happening. The hook's header carr
 | 3 | The hook-bypass variable | `bypass-log.jsonl` rows naming this hook, at each review |
 | 4 | The agent memory store, outside the workspace root | the count of rows reading `unplaceable` / `outside-root` |
 | 5 | A subagent whose tool calls run no PreToolUse hook | the platform's subagent hook-inheritance work item, which owns the gap and its probe |
-| 6 | Roster names the protection list holds in its neutral block, which no scan uses | deploy check 84's `roster-unassigned` count |
+| 6 | Names of people the protection list holds in its neutral block, which no scan uses | deploy check 84's `roster-unassigned` count |
 | 7 | Operator configuration outside the workspace root | the count of rows reading `unplaceable` / `outside-root`; closes when configuration is held per organization |
 | 8 | The program-wide corrections file, which no organization owns | the count of rows reading `neutral` / `program-corrections`, and the sweep's neutral partition count |
 | 9 | An agent's apply or applied rollback whose option or tool the text does not show (a variable, a glob, a brace, `printf` or `xargs`; a copied, renamed or linked tool; an import of the module in a script file), or a renamed terminal-panel tool | harness journal `intent` rows with `agent_session: true` that carry an applied act, and any `restored`, `set-aside` or `rolled-back` row the operator does not recognize, since those do not say who ran it. The flag can be removed with `env -u`, so its absence proves nothing |
@@ -656,6 +667,7 @@ What the guard does not see, and what shows it happening. The hook's header carr
 | 11 | Placement moves the field compare does not see: a Portfolio state change that re-homes the projects carrying no `portfolio_id`, or a new `PROJECT.md` that claims a folder of files | the sweep's cross-organization findings |
 | 12 | An agent that takes an act of `012` (the sweep's, the export tool's or the disposal tool's) through a spelling `012` cannot read (a script file, an alias, a copied or renamed tool, an import of the module) and removes the agent-session marker the tool itself refuses on | the process names on each line of the sweep's access journal, and the `ACCESS` row of its report; and the disposal lines of the harness's journal |
 | 13 | An organization whose record is gone or cannot be recognized as one, and that nothing else names any more: no header of the protection list, and no key of a page in a record's place. Or the whole `_config` folder is gone, and the list names one organization or none | the number of organizations, lower than at the last warn-log review: `organizations=` on the `SCOPE` row of the at-rest sweep's report, and `head(s)` on the `OK` line of deploy check 84, which says there are no Organization records when the folder is gone |
+| 14 | A workspace setting, `CLAUDE_WORKSPACE_ROOT` or `PMO_SCOPE_GUARD_ROOT`, that names a folder that was not found: the guard may not have run its checks | this hook's `WORKSPACE-MISSING` lines in `hook-errors.log`, one a day, or more when calls come at the same moment, at each review. A missing line is no proof that the setting is right |
 
 **Design source.** ADR-253, under [`core/ADRs/`](../ADRs/README.md), which extends the founding organization-boundary record. See [`§ CLAUDE_HOOK_BYPASS Escape Hatch`](bypass-mode-readiness.md) for the operator escape this hook honors.
 

@@ -2,9 +2,10 @@
 # tests/block-gh-path-leak.test.sh — synthetic PreToolUse Bash-payload tests for
 # block-gh-path-leak.sh (#1137; deployment + coverage completed under #1850).
 #
-# Covers: path leaks in gh issue/PR bodies via the three authoring forms (inline
-# --body, --body-file content, -F body=@ content, gh api -f body=); generalized-
-# pointer ALLOW; read-command (view/list) skip; non-gh skip; the path-leak:allow
+# Covers: path leaks in the titles and bodies that a gh issue or pull-request write posts,
+# in the forms of the table in core/standards/gh-api-convention.md § 2.2; what a report and
+# its log row say, and that neither repeats the text; an operand that cannot be read;
+# generalized-pointer ALLOW; read-command (view/list) skip; non-gh skip; the path-leak:allow
 # marker; the warn / enforce / off mode infrastructure; and the EXCLUSIVITY of this
 # hook's own mode file against the shared .mode.
 #
@@ -279,6 +280,186 @@ log_case "CD-2: memory hit under warn logs class memory and names allow-memory-r
   "gh issue comment 1 --body-file ${WORK}/mem.md" '"class":"memory"' "allow-memory-ref"
 log_case "CD-2: path hit under warn logs class path and names path-leak: allow" \
   "gh issue comment 1 --body-file ${WORK}/leak_machine.md" '"class":"path"' "path-leak: allow"
+
+# --- TITLES (#9794): a posted title is read like a posted body, and a report names the place and
+# never repeats the text. ---
+# form_case <name> <gh-command> <expected_exit> <stderr_pattern | quiet> — quiet wants no output.
+form_case() {
+  local name="$1" cmd="$2" expected_exit="$3" want="$4" rc=0 ok=1 tmp err
+  tmp="$(/usr/bin/mktemp)"
+  /bin/bash "$HOOK" <<< "$("$JQ" -n --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}')" 2>"$tmp" >/dev/null || rc="$?"
+  err="$(/bin/cat "$tmp")"; /bin/rm -f "$tmp"
+  [ "$rc" = "$expected_exit" ] || ok=0
+  if [ "$want" = quiet ]; then [ -z "$err" ] || ok=0
+  else /usr/bin/grep -qE "$want" <<< "$err" || ok=0; fi
+  if [ "$ok" = 1 ]; then /usr/bin/printf 'PASS: %s\n' "$name"; PASS=$((PASS+1));
+  else /usr/bin/printf 'FAIL: %s (expected_exit=%s actual=%s)\n  stderr: %s\n' "$name" "$expected_exit" "$rc" "$err"; FAIL=$((FAIL+1)); fi
+}
+TP="notes in ${UH}/realuser/Claude/x"
+TC="notes on the weekly plan"
+INST="notes in pmo-""instance/x"
+TP_DIGEST="$(/usr/bin/printf '%s' "$TP" | /usr/bin/shasum -a 256)"; TP_DIGEST="${TP_DIGEST:0:16}"
+T_LEAK_F="${WORK}/t_leak.txt"; T_CLEAN_F="${WORK}/t_clean.txt"
+T_LEAK_J="${WORK}/t_leak.json"; T_CLEAN_J="${WORK}/t_clean.json"
+/usr/bin/printf '%s\n' "$TP" > "$T_LEAK_F"
+/usr/bin/printf '%s\n' "$TC" > "$T_CLEAN_F"
+"$JQ" -n --arg t "$TP" '{title:$t, body:"text"}' > "$T_LEAK_J"
+"$JQ" -n --arg t "$TC" '{title:$t, body:"text"}' > "$T_CLEAN_J"
+
+# title_form <n> <place pattern> <gh-command>: one way to write a title, always as two arms, so no
+# form can have one without the other. @T@ is the title, @F@ a file that holds it, @J@ a payload with it.
+title_form() {
+  local p="$3" c="$3"
+  p="${p//@F@/$T_LEAK_F}";  p="${p//@J@/$T_LEAK_J}";  p="${p//@T@/$TP}"
+  c="${c//@F@/$T_CLEAN_F}"; c="${c//@J@/$T_CLEAN_J}"; c="${c//@T@/$TC}"
+  form_case "[title:every-form] $1 → BLOCKED, the place is named" "$p" 2 "BLOCK-GH-PATH-001\\] BLOCKED: .*Where: $2"
+  form_case "[title:clean] $1 → ALLOWED, no output" "$c" 0 quiet
+}
+
+# title_case <name> <gh-command> <expected_exit> <check>...: a check is a pattern that stderr must
+# match, or one of: quiet (no output), !TEXT (neither stderr nor a new warn-log row holds TEXT),
+# rows=N (N new warn-log rows), row:FILTER (a jq test over the array of the new rows).
+title_case() {
+  local name="$1" cmd="$2" expected_exit="$3" before=0 rows="" rc=0 ok=1 tmp err check
+  shift 3
+  [ -f "$WARN_LOG" ] && before="$("$JQ" -s 'length' "$WARN_LOG" 2>/dev/null || echo 0)"
+  tmp="$(/usr/bin/mktemp)"
+  /bin/bash "$HOOK" <<< "$("$JQ" -n --arg c "$cmd" '{tool_name:"Bash",tool_input:{command:$c}}')" 2>"$tmp" >/dev/null || rc="$?"
+  err="$(/bin/cat "$tmp")"; /bin/rm -f "$tmp"
+  [ -f "$WARN_LOG" ] && rows="$("$JQ" -s -c --argjson n "$before" '.[$n:]' "$WARN_LOG" 2>/dev/null)"
+  [ -n "$rows" ] || rows="[]"
+  [ "$rc" = "$expected_exit" ] || ok=0
+  for check in "$@"; do
+    case "$check" in
+      quiet)  [ -z "$err" ] || ok=0 ;;
+      !*)     case "${err}${rows}" in *"${check#!}"*) ok=0 ;; esac ;;
+      rows=*) [ "$("$JQ" 'length' <<< "$rows")" = "${check#rows=}" ] || ok=0 ;;
+      row:*)  "$JQ" -e --arg digest "$TP_DIGEST" "${check#row:}" <<< "$rows" >/dev/null 2>&1 || ok=0 ;;
+      *)      /usr/bin/grep -qE -- "$check" <<< "$err" || ok=0 ;;
+    esac
+  done
+  if [ "$ok" = 1 ]; then /usr/bin/printf 'PASS: %s\n' "$name"; PASS=$((PASS+1));
+  else /usr/bin/printf 'FAIL: %s (expected_exit=%s actual=%s)\n  rows: %s\n  stderr: %s\n' "$name" "$expected_exit" "$rc" "$rows" "$err"; FAIL=$((FAIL+1)); fi
+}
+
+set_mode enforce
+title_form 1  'title\.' 'gh issue create --title "@T@" --body x'
+title_form 2  'title\.' 'gh pr create --title="@T@" --body x'
+title_form 3  'title\.' 'gh api repos/o/r/issues --raw-field title="@T@" -f body=x'
+title_form 4  'title\.' 'gh issue edit 5 -t "@T@"'
+title_form 5  'title\.' "gh pr edit 5 --title '@T@'"
+title_form 6  'title\.' 'gh api repos/o/r/issues -f title="@T@" -f body=x'
+title_form 7  'title\.' 'gh api repos/o/r/issues -F title=@@F@ -f body=x'
+title_form 8  '--input payload \(title or body\), line 2 of the text read from the payload\.' 'gh api repos/o/r/issues --input @J@'
+title_form 9  'title\.' 'T="@T@"; gh issue create --title "$T" --body x'
+title_form 10 'title\.' 'gh issue create --title "$(cat @F@)" --body x'
+title_form 12 'title\.' 'gh api repos/o/r/issues -F title=@- <<< "@T@"'
+title_form 13 'title\.' 'gh api repos/o/r/issues -F title="@T@" -f body=x'
+title_form 14 'title\.' 'gh api repos/o/r/issues --field title="@T@" -f body=x'
+title_form 15 'title\.' 'gh api repos/o/r/issues --field title=@@F@ -f body=x'
+title_form 16 'title\.' 'F="@F@"; gh api repos/o/r/issues -F title=@"$F" -f body=x'
+title_form 17 'title\.' 'cd /; gh api repos/o/r/issues -F title=@.@F@ -f body=x'
+title_form 18 'title\.' 'gh issue create --title "@T@ $X" --body x'
+title_form 19 'here-document, line 1\.' "gh api repos/o/r/issues -F title=@- -f body=x <<'EOF'"$'\n'"@T@"$'\n'"EOF"
+title_form 20 'here-document, line 1\.' "cat <<'EOF' | gh api repos/o/r/issues -F title=@- -f body=x"$'\n'"@T@"$'\n'"EOF"
+title_form 21 'title\.' 'gh api repos/o/r/issues -F title=@- -f body=x < @F@'
+title_form 22 '--input payload \(title or body\), line 2 of the text read from the payload\.' 'gh api repos/o/r/issues --input - < @J@'
+title_form 23 '--input payload \(title or body\), line 1 of the text read from the payload\.' "gh api repos/o/r/issues --input - <<< '{\"issue\":{\"title\":\"@T@\"}}'"
+title_form 24 'here-document, line 1\.' "gh issue create --title \"\$(cat <<'EOF'"$'\n'"@T@"$'\n'"EOF"$'\n'")\" --body x"
+title_form 25 'title\.' 'gh issue create --title "$(< @F@)" --body x'
+title_form 26 'title\.' 'gh issue create --title "$(/bin/cat @F@)" --body x'
+title_form 27 'title\.' 'U="$(gh issue create --title "@T@" --body x)"'
+title_form 28 'title\.' 'U=`gh issue create --title "@T@" --body x`'
+title_form 29 'quoted command, line 1\.' "bash -c 'gh issue create --title \"@T@\" --body x'"
+title_form 30 'quoted command, line 1\.' "eval \"gh issue create --title '@T@' --body x\""
+title_form 31 'quoted command, line 1\.' "echo \"gh issue create --title '@T@' --body x\""
+
+set_mode warn
+title_case "[title:planted] 1 → one row: class, shape, place, digest, never the text" \
+  "gh issue create --title \"${TP}\" --body x" 0 "Where: title\\." rows=1 \
+  'row:.[0] | .class == "path" and .shape == "home-path" and .place == "title" and .evidence_digest == $digest and ($digest | length) == 16' "!realuser"
+title_case "[title:place] 1 → a hit in the body names the body and its line" \
+  "gh issue create --title \"clean\" --body-file ${WORK}/leak_machine.md" 0 "Where: body, line 2\\." rows=1 \
+  'row:.[0].place == "body, line 2"' "!Where: title" "!realuser"
+title_case "[title:place] 3 → two classes, one row for each" \
+  "gh issue create --title \"${INST}\" --body-file ${WORK}/mem.md" 0 "a bare relative operator-instance path" rows=2 \
+  'row:(map(select(.place == "title" and .class == "path" and .shape == "instance-path")) | length) == 1 and (map(select(.place == "body, line 2" and .class == "memory" and .shape == "-")) | length) == 1'
+title_case "[title:alone] 3 → an unread title under warn is reported, not blocked" \
+  "gh issue create --title \"\$X\"" 0 "${NE_WARN}.*the title operand"
+
+set_mode enforce
+title_case "[title:planted] 2 → a memory reference in a title BLOCKED, the entry not named" \
+  "gh issue create --title \"${MEMLINE}\" --body x" 2 "operator auto-memory entry reference" "Where: title\\." "!${MEMNAME}"
+title_case "[title:place] 2 → a hit in the title does not hide one in the body" \
+  "gh issue create --body-file ${WORK}/leak_machine.md --title \"${TP}\"" 2 "Where: title\\." "Where: body, line 2\\."
+title_case "[title:place] 4 → a here-document is named as one" \
+  "gh issue create --title \"${TC}\" --body \"\$(cat <<'EOF'"$'\n'"${LEAKLINE}"$'\n'"EOF"$'\n'")\"" 2 "Where: here-document, line 1\\."
+title_case "[title:alone] 1 → a body without a title is not unread" \
+  "gh issue comment 1 --body x" 0 quiet
+title_case "[title:alone] 2 → an unread title is not a clean result" \
+  "gh issue create --title \"\$X\"" 2 "${NE_BLOCK}.*the title operand '\"\\\$X\"' could not be read"
+title_case "[title:alone] 4 → a clean title does not excuse an unread body" \
+  "gh issue create --title \"${TC}\" --body \"\$X\"" 2 "${NE_BLOCK}.*the body operand"
+title_case "[title:alone] 5 → a hit does not hide an unread operand" \
+  "gh issue create --title \"${TP}\" --body \"\$X\"" 2 "BLOCK-GH-PATH-001\\] BLOCKED: .*Where: title\\." \
+  "The report above is not the whole result.*the body operand" "!BLOCKED (fail-closed)"
+title_case "[title:alone] 6 → a marker in the body does not excuse the title" \
+  "gh issue create --title \"${MEMLINE}\" --body-file ${WORK}/mem_over.md" 2 "operator auto-memory entry reference.*Where: title\\."
+title_case "[title:alone] 11 → a title file that is not there is named as the title" \
+  "gh api repos/o/r/issues -F title=@${WORK}/absent.txt -f body=x" 2 "${NE_BLOCK}.*the title operand .*could not be read \\(absent\\)"
+title_case "[title:payload] 1 → a payload that is not there: the notice names both fields, and its remedy the flag" \
+  "gh api repos/o/r/issues --input ${WORK}/absent.json" 2 "${NE_BLOCK}.*the title or body operand .*could not be read \\(absent\\)" \
+  "give --body-file or --input a literal path"
+title_case "[title:payload] 2 → the same for a payload path that can't be resolved" \
+  "gh api repos/o/r/issues --input \"\$X\"" 2 "${NE_BLOCK}.*the title or body operand .*could not be read \\(unresolved\\)" \
+  "give --body-file or --input a literal path"
+title_case "[title:payload] 3 → a body file that is not there keeps its own words" \
+  "gh issue create --title x --body-file ${WORK}/absent.md" 2 "${NE_BLOCK}.*the body operand .*could not be read \\(absent\\)" \
+  "give --body-file a literal path" "!--input"
+
+# own_hooks <dir>: the guard in a folder of its own, in enforce, for an arm that reads or breaks a
+# log. The log files beside the guard stay as they are. The shared path script is taken from where
+# the guard looks for it: beside the guard in a deployed layout, else from the tools folder.
+own_hooks() {
+  local script="${HOOK_DIR}/path-leak-patterns.sh"
+  [ -f "$script" ] || script="${HOOK_DIR}/../deploy/tools/path-leak-patterns.sh"
+  /bin/mkdir -p "$1/lib"
+  /bin/cp "$HOOK" "$script" "$1/"
+  /bin/cp "${HOOK_DIR}"/lib/*.sh "$1/lib/"
+  /usr/bin/printf 'enforce' > "$1/.gh-path-leak-mode"
+}
+# own_case <dir> <title_case arguments>: title_case with the guard in <dir>, whose block log gives
+# the rows. The copy stands outside the workspace, so the root is widened, as test-runner.sh does.
+own_case() {
+  local HOOK="$1/block-gh-path-leak.sh" WARN_LOG="$1/block-log.jsonl"
+  shift
+  PMO_SCOPE_GUARD_ROOT=/ title_case "$@"
+}
+OWN="${WORK}/own"; own_hooks "$OWN"
+own_case "$OWN" "[title:alone] 8 → beside a match, the notice names the unread operand and does not quote it" \
+  "gh issue create --title \"${TP} \$(date)\" --body x" 2 "Where: title\\." \
+  "The report above is not the whole result: the title operand could not be read \\(unresolved\\)" "!realuser"
+OWN_ERR="$(/bin/cat "${OWN}/hook-errors.log" 2>/dev/null)"
+if /usr/bin/grep -qE 'INPUT-NOT-EVALUATED: the title operand could not be read \(unresolved\)' <<< "$OWN_ERR" && ! /usr/bin/grep -q 'realuser' <<< "$OWN_ERR"; then
+  /usr/bin/printf 'PASS: [title:alone] 9 → beside a match, the error log does the same\n'; PASS=$((PASS+1))
+else /usr/bin/printf 'FAIL: [title:alone] 9 → beside a match, the error log does the same\n  log: %s\n' "$OWN_ERR"; FAIL=$((FAIL+1)); fi
+own_case "$OWN" "[title:alone] 10 → beside a match in the body, an unread title is named and not quoted" \
+  "gh issue create --title \"\${NAME:-realuser}\" --body \"${LEAKLINE}\"" 2 "Where: body, line 1\\." \
+  "The report above is not the whole result: the title operand could not be read" "!realuser"
+
+# The refusal's own row, in the block log.
+ROWS="${WORK}/rows"; own_hooks "$ROWS"
+own_case "$ROWS" "[title:row] 1 → a refusal writes one row: class, shape, place, digest, never the text" \
+  "gh issue create --title \"${TP}\" --body x" 2 "Where: title\\." rows=1 \
+  'row:.[0] | .rule == "BLOCK-GH-PATH-001" and .class == "path" and .shape == "home-path" and .place == "title" and .evidence_digest == $digest' "!realuser"
+# A folder stands where the block log would be, so the row can't be written.
+NOLOG="${WORK}/nolog"; own_hooks "$NOLOG"; /bin/mkdir "${NOLOG}/block-log.jsonl"
+own_case "$NOLOG" "[title:row] 2 → a row that can't be written does not change the refusal" \
+  "gh issue create --title \"${TP}\" --body x" 2 "BLOCK-GH-PATH-001\\] BLOCKED: .*Where: title\\."
+
+set_mode off
+title_case "[title:alone] 7 → off: no report and no row" \
+  "gh issue create --title \"${TP}\" --body x" 0 quiet rows=0
 
 # --- MISSING JQ regression (GHSA-9cjm-v22x-4x33) ---
 # jq resolution now lives in the shared helper lib/dep-resolve.sh, so to simulate a

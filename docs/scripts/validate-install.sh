@@ -1080,6 +1080,91 @@ else:
   esac
 }
 
+# TWIN COPY — byte-identical in docs/scripts/setup-workspace.sh and
+# docs/scripts/validate-install.sh. Edit both or neither; the arm
+# [one-rule-in-both-scripts] in core/deploy/tests/test_validate_install.sh compares them.
+#
+# "This PreToolUse entry is the platform's": a bare command, no arguments, to a script
+# whose name the platform knows, in this workspace's hooks folder, or in the hooks folder
+# of a workspace that moved. An entry counts as moved when the disk shows that its workspace
+# folder is not there: the folder that held it is there and can be searched, and is not
+# /Volumes. A workspace that is there, or that is only out of reach, has not moved. A
+# workspace on a drive that is not connected can look moved.
+# This is what the install check GRADES. The step takes out less: see merge() in
+# setup-workspace.sh.
+# No apostrophe inside the string.
+# BEGIN TWIN: platform_hook_rule
+PLATFORM_HOOK_RULE='
+import json, os
+
+HOOKS = "/.claude/hooks"
+SHELL = set("\x22\x24\x27\x5c\x60")  # quote marks, dollar, backslash, backtick
+
+def pre_list(data):
+    hooks = data.get("hooks") if isinstance(data, dict) else 0
+    hooks = {} if hooks is None else hooks
+    pre = hooks.get("PreToolUse") if isinstance(hooks, dict) else 0
+    pre = [] if pre is None else pre
+    if not isinstance(pre, list) or not all(
+            isinstance(g, dict) and isinstance(g.get("hooks") or [], list) for g in pre):
+        raise ValueError("hooks.PreToolUse is not a list of matcher groups")
+    return pre
+
+def entries(pre):
+    return [(g.get("matcher"), h) for g in pre for h in g.get("hooks") or []]
+
+def known_names(repo, state):
+    known = set()
+    try:
+        with open(os.path.join(repo, "core/settings.json.template")) as f:
+            known |= {os.path.basename(h["command"]) for _, h in entries(pre_list(json.load(f)))}
+    except Exception:
+        pass
+    try:
+        known |= {n for n in os.listdir(os.path.join(repo, "core/hooks")) if n.endswith(".sh")}
+    except OSError:
+        pass
+    try:
+        with open(state) as f:
+            known |= set(json.load(f)["hook_checksums"])
+    except Exception:
+        pass
+    return known
+
+def runnable(path):
+    return os.path.isfile(path) and os.access(path, os.X_OK)
+
+def dead(command):
+    # Nothing at this absolute path can run: neither the whole text nor its first word.
+    # A path that somebody quoted for the shell cannot be judged, so it is not dead.
+    return (os.path.isabs(command) and not SHELL & set(command)
+            and not runnable(command) and not runnable(command.split()[0]))
+
+def place(h, ws):
+    # Where a bare command into a .claude/hooks folder points: "here", "moved" or
+    # "elsewhere". None for every other entry.
+    c = h.get("command") if isinstance(h, dict) else None
+    if not isinstance(c, str) or h.get("type") != "command" or h.get("args"):
+        return None
+    folder = os.path.dirname(c)
+    if not folder.endswith(HOOKS):
+        return None
+    here = ws + HOOKS
+    if folder == here:
+        return "here"
+    if os.path.isdir(folder):
+        return "here" if os.path.isdir(here) and os.path.samefile(folder, here) else "elsewhere"
+    old = folder[:-len(HOOKS)]
+    held_by = os.path.dirname(old)
+    gone = (not os.path.lexists(old) and os.path.isdir(held_by)
+            and os.access(held_by, os.X_OK) and held_by != "/Volumes")
+    return "moved" if gone and dead(c) else "elsewhere"
+
+def is_platform(h, known, ws):
+    return place(h, ws) in ("here", "moved") and os.path.basename(h["command"]) in known
+'
+# END TWIN: platform_hook_rule
+
 # A6b — hook-wiring re-home posture (#4436).
 #
 # The workspace-project settings.json checked above is loaded ONLY by sessions whose
@@ -1095,6 +1180,9 @@ else:
 # executable: that is a wired control which can never fire, i.e. a silent enforcement
 # hole, and it is exactly the failure mode a partial install produces once the wiring is
 # live. Reporting coverage rather than asserting it is the point of the check.
+#
+# Only the platform's entries are graded. An operator's hook, or another workspace's, is
+# counted and left alone.
 check_a6b_hook_wiring_rehome() {
   local user_settings="${PMO_USER_SETTINGS_FILE:-${HOME}/.claude/settings.json}"
 
@@ -1105,43 +1193,68 @@ check_a6b_hook_wiring_rehome() {
   fi
 
   local probe
-  probe="$(python3 -c '
-import json, os, sys
+  probe="$(python3 -c "${PLATFORM_HOOK_RULE}"'
+import sys
+path, ws, repo, state = sys.argv[1:5]
 try:
-    with open(sys.argv[1]) as f:
-        data = json.load(f)
+    with open(path) as f:
+        pre = pre_list(json.load(f))
 except Exception as e:
-    print("INVALID|{}".format(e)); sys.exit(0)
-pre = data.get("hooks", {}).get("PreToolUse", []) if isinstance(data, dict) else []
-if not pre:
-    print("ABSENT|0|0"); sys.exit(0)
-cmds = [h.get("command", "") for g in pre for h in g.get("hooks", [])]
-bad = [c for c in cmds if not (os.path.exists(c) and os.access(c, os.X_OK))]
-print("PRESENT|{}|{}|{}".format(len(cmds), len(bad), ",".join(sorted(set(bad))[:3])))
-' "${user_settings}" 2>/dev/null)"
+    print("INVALID|" + " ".join(str(e).split()))
+    sys.exit(0)
+known = known_names(repo, state)
+found = [h for _, h in entries(pre)]
+ours = [h["command"] for h in found if is_platform(h, known, ws)]
+others = [h for h in found if not is_platform(h, known, ws)]
+bad = [c for c in ours if not runnable(c)]
+idle = [h for h in others if place(h, ws) and dead(h["command"])]
+kind = "ABSENT" if not pre else "UNJUDGED" if not known else "PRESENT" if ours else "OTHERS"
+print("|".join([kind, str(len(ours)), str(len(bad)), str(len(others)), str(len(idle)),
+                ",".join(sorted(set(bad))[:3])]))
+' "${user_settings}" "${WORKSPACE_ROOT}" "${SOURCE_REPO}" "${WORKSPACE_ROOT}/.claude/${STATE_FILE_NAME}" 2>/dev/null)" || probe=""
+
+  local total bad_count others idle bad_sample copy f
+  total="$(cut -d'|' -f2 <<<"${probe}")"
+  bad_count="$(cut -d'|' -f3 <<<"${probe}")"
+  others="$(cut -d'|' -f4 <<<"${probe}") other hook(s) in the list, not graded"
+  idle="$(cut -d'|' -f5 <<<"${probe}")"
+  bad_sample="$(cut -d'|' -f6- <<<"${probe}")"
+  case "${idle}" in
+    ''|0|*[!0-9]*) ;;
+    *) others="${others}, ${idle} of them in a .claude/hooks folder without a file that can run" ;;
+  esac
+  # The newest copy the step left. The dated names sort by time.
+  copy="${user_settings}.pmo-bak"
+  for f in "${copy}-"*; do
+    if [ -f "${f}" ]; then copy="${f}"; fi
+  done
 
   case "${probe}" in
     INVALID*)
       emit_fail "A6b" "INSTALL-HOOK-WIRING-REHOME" \
-        "user-scope settings file is not valid JSON: ${user_settings}" \
-        "repair or restore ${user_settings}.pmo-bak; a corrupt user-scope settings file can break every session" "A"
+        "user-scope settings file cannot be used: ${user_settings} (${probe#INVALID|})" \
+        "repair or restore ${copy}; a corrupt user-scope settings file can break every session" "A"
       ;;
     ABSENT*)
       emit_pass "A6b" "INSTALL-HOOK-WIRING-REHOME" \
         "not re-homed (user-scope settings file declares no PreToolUse hooks) — repo/worktree-rooted sessions load NO hooks; run 'setup-workspace.sh --rehome-hook-wiring' after reconciling the script allowlist" "A"
       ;;
+    UNJUDGED*)
+      emit_skip "A6b" "INSTALL-HOOK-WIRING-REHOME" \
+        "NOT GRADED — no platform script name could be read from the template, core/hooks or the install record; ${others}" "A"
+      ;;
+    OTHERS*)
+      emit_pass "A6b" "INSTALL-HOOK-WIRING-REHOME" \
+        "not re-homed (no platform hook of this workspace; ${others}) — repo/worktree-rooted sessions load NO platform hooks; run 'setup-workspace.sh --rehome-hook-wiring' after reconciling the script allowlist" "A"
+      ;;
     PRESENT*)
-      local total bad_count bad_sample
-      total="$(printf '%s' "${probe}" | cut -d'|' -f2)"
-      bad_count="$(printf '%s' "${probe}" | cut -d'|' -f3)"
-      bad_sample="$(printf '%s' "${probe}" | cut -d'|' -f4)"
       if [ "${bad_count}" -gt 0 ]; then
         emit_fail "A6b" "INSTALL-HOOK-WIRING-REHOME" \
-          "re-homed wiring references ${bad_count} of ${total} command(s) that do not exist or are not executable (e.g. ${bad_sample})" \
-          "run 'setup-workspace.sh --refresh-hooks' then re-run '--rehome-hook-wiring'; a wired hook that cannot execute is a silent enforcement hole" "A"
+          "re-homed wiring references ${bad_count} of ${total} platform command(s) that do not exist or are not executable (e.g. ${bad_sample})" \
+          "run 'setup-workspace.sh --refresh-hooks' then re-run '--rehome-hook-wiring', and delete by hand an entry that it keeps and names; a wired hook that cannot execute is a silent enforcement hole" "A"
       else
         emit_pass "A6b" "INSTALL-HOOK-WIRING-REHOME" \
-          "re-homed; ${total}/${total} wired PreToolUse commands exist and are executable" "A"
+          "re-homed; ${total}/${total} platform PreToolUse commands exist and are executable; ${others}" "A"
       fi
       ;;
     *)

@@ -177,6 +177,21 @@ p_multi() { "$JQ" -nc --arg f "$1" --arg o "$2" --arg n "$3" '{tool_name:"MultiE
 p_cell()  { "$JQ" -nc --arg f "$1" --arg s "$2" '{tool_name:"NotebookEdit",tool_input:{notebook_path:$f,cell_id:"c1",new_source:$s}}'; }
 p_bash()  { "$JQ" -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}'; }
 p_panel() { "$JQ" -nc --arg c "$1" --arg d "${2:-}" '{tool_name:"mcp__terminal__run_in_terminal",tool_input:({command:$c} + (if $d == "" then {} else {cwd:$d} end))}'; }
+# long_write PATH LINES LAST — a Write of LINES lines whose letters take two, three and four bytes, then
+# LAST. The numbers of three of the letters hold the number of a line break. 30000 lines are 1 MB.
+long_write() {
+  "$PY" - "$@" <<'PY'
+import json, sys
+path, lines, last = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+text = "\u00e9 \u010a \u0a0a \U0001f60a, an ordinary line.\n" * lines + last + "\n"
+print(json.dumps({"tool_name": "Write", "tool_input": {"file_path": path, "content": text}}))
+PY
+}
+# A UTF-8 locale of this machine, in which the shell counts such a letter as one. Empty when it has none.
+UTF8=""
+for l in C.UTF-8 en_US.UTF-8; do
+  if [ "$(LC_ALL="$l" /bin/bash -c 'x="$(printf "\303\251")"; echo "${#x}"' 2>/dev/null)" = 1 ]; then UTF8="$l"; break; fi
+done
 
 # The settings an arm runs under. arm() puts the defaults back afterwards.
 # With no list named, the world with four organizations gets the full one and any other ONE_LIST.
@@ -251,6 +266,8 @@ arm "[2-crlf-held] an Edit of such a file that keeps the line that was there" wa
 HOOKS=no-mode; arm "[2-mode-absent] no mode file reads as warn" - "0 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the orgb nickname")"
 arm "[2-warn-fuzzy] a fuzzy entry at warn" warn "0 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the OrgB Nickname")"
 arm "[2-enforce-fuzzy] a fuzzy entry at enforce" enforce "2 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the orgb nickname")"
+arm "[2-mode-space] a mode file whose word ends in a carriage return" $'enforce\r\n' "2 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the orgb nickname")"
+arm "[2-mode-space] a mode file whose word ends in a space" "enforce " "2 004 cross-fuzzy -" "$(p_edit "${OPS4}/proj-a/notes.md" "Second line." "the orgb nickname")"
 arm "[2-high-wins] a fuzzy line before a high one" warn "$HIGH" "$(p_write "${OPS4}/proj-a/new.md" "the orgb nickname"$'\n'"$B_HIGH")"
 arm "[2-warn-neutral] an entry at a neutral page" warn "0 005 neutral -" "$(p_edit "${OPS4}/_config/page.md" "First line." "$B_HIGH")"
 arm "[2-corrections] an entry in the program-wide corrections file" warn "0 005 neutral program-corrections" "$(p_edit "${OPS4}/_config/CORRECTIONS.md" "First line." "$B_HIGH")"
@@ -1199,6 +1216,27 @@ done
 # The page itself still shows the organization, when the list and every Portfolio name only org-a.
 W=wlost-page; mk_world "$W" "org-a:active"; lose "$W" another-type
 WORLD="$W"; CASE_LIST="$ONE_LIST"; arm "[7-lost-page] only the page's own organization_id names org-b" warn "$COUNT" "$(ordinary "$W")"
+
+# --- Two organizations that one source alone shows, and a folder of records that leads nowhere. The
+# write names nothing that has to do with an organization, so only the count keeps it from the ways
+# out below two.
+mk_world two-records "org-a:active org-b:active"
+mk_world two-keys ""
+for o in a b; do put "${SB}/two-keys/projects/_config/port-${o}.md" "$(port_text "port-${o}" "org-${o}")"; done
+mk_world two-loop "org-a:active"; ln -s old "${SB}/two-loop/projects/_config/old"
+CASE_LIST="${SB}/absent.txt"; counted "[two:records] two record files, no list, no key" 1 two-records "" "$(ordinary two-records)"
+CASE_LIST="${SB}/absent.txt"; counted "[two:keys] two owner keys, no record, no list" 1 two-keys "" "$(ordinary two-keys)"
+CASE_LIST="${SB}/absent.txt"; counted "[two:unread] one record beside a folder that is a dead link" 1 two-loop "" "$(ordinary two-loop)"
+# And one organization: a page in _config with a record's id and no type, and a page that cannot be
+# read, which may hold an owner key.
+mk_world one-asked "org-a:active"; ASKED="${SB}/one-asked/projects"
+put "${ASKED}/_config/named.md" $'---\ntitle: Named\n---\n\norganization_id: org-a\nFirst line.\n'
+counted "[one:asked] the page has a record's id" 1 one-asked "" "$(p_edit "${ASKED}/_config/named.md" "First line." "A new line.")"
+chmod 000 "${ASKED}/proj-a/notes.md"
+if [ ! -r "${ASKED}/proj-a/notes.md" ]; then   # root reads any file
+  counted "[one:asked] the page cannot be read" 1 one-asked "" "$(ordinary one-asked)"
+fi
+
 # One organization, however often it is named: the list, its Portfolio keys, and pages that quote the
 # fields. And none, with a list that names nobody.
 mk_world wsame "org-a:active"
@@ -1269,6 +1307,21 @@ if grep -qF "could not be written" "${SB}/err"; then bad "[7-logged-said] and th
 
 if printf 'not json' | env HOME="${SB}/home" /bin/bash "${SB}/full/.claude/hooks/${HOOK_FILE}" 2>/dev/null; then rc=0; else rc=$?; fi
 if [ "$rc" = 2 ]; then ok "[7-input] a payload that is not JSON is refused"; else bad "[7-input] a payload that is not JSON is refused" "exit $rc"; fi
+
+# --- One jq reads the call, and the values arrive a line each. A value with a line break in it, a
+# value of another kind, or a second document would move them, so each is read by itself then.
+AT="${OPS4}/proj-a/new.md"
+read_as() { p_write "$AT" "$B_HIGH" | "$JQ" -c --arg d "$OPS4" ". + {cwd:\$d} | $1"; }   # FILTER
+CASE_RAW=1; arm "[one-read:plain] control: the call as the harness sends it" enforce "$HIGH" "$(read_as .)"
+CASE_RAW=1; arm "[one-read:folder] a line break in the working directory" enforce "$HIGH" "$(read_as '.cwd += "\n/x"')"
+CASE_RAW=1; arm "[one-read:path] a line break in the path" enforce "$HIGH" "$(read_as '.tool_input.file_path += "\nx.md"')"
+CASE_RAW=1; arm "[one-read:moved] no tool, and a working directory that would fill its line" enforce 0 "$(read_as 'del(.tool_name) | .cwd = "Write\n" + $d')"
+CASE_RAW=1; arm "[one-read:kind] a path that is a number" enforce "2 005 neutral -" "$(read_as '.tool_input.file_path = 5')"
+CASE_RAW=1; arm "[one-read:documents] more than one document in one call" enforce "2 007 unplaceable scan-core-unavailable" "{} $(read_as .)"
+# A long text is looked through byte by byte, and the verdict is the one of a short text.
+for n in 1 30000; do
+  CASE_ENV="LC_ALL=${UTF8}"; arm "[one-read:long] an entry below ${n} line(s) of letters of more than one byte" enforce "$HIGH" "$(long_write "$AT" "$n" "$B_HIGH")"
+done
 
 echo "===== The scan core's answer ====="
 if "$PY" - "${SB}/full/.claude/hooks/lib/org-scan.py" "$LIST" <<'PY'
@@ -1465,38 +1518,279 @@ counted "[L-1] an ordinary write, one organization" 0 w1 "" "$(p_edit "${SB}/w1/
 counted "[L-1] a write that names the key, one organization" 1 w1 "" "$(p_write "${SB}/w1/projects/_pmo/people/new.md" "$(person_text new org-a)")"
 counted "[L-1] a write outside the workspace with no entry" 0 w4 "" "$(p_edit "${OUT}/file.md" "First line." "A new line.")"
 counted "[L-1] a write outside the workspace with an entry" 1 w4 "" "$(p_edit "${OUT}/file.md" "First line." "$B_HIGH")"
-# Reported, never graded. The last lines are for scale: other hooks on the same two calls.
-"$PY" - "${SB}/full/.claude/hooks" "$HOOK_FILE" "${SB}" "$LIST" "$N" "$SRC_HOOK_DIR" <<'PY'
-import json, os, statistics, subprocess, sys, time
-hooks, name, box, needles, payload, shipped = sys.argv[1:]
-ws = box + "/w4"
-def median(argv, text, ws=ws):
-    env = {"PATH": "/usr/bin:/bin", "HOME": ws, "CLAUDE_WORKSPACE_ROOT": ws, "PMO_SCOPE_GUARD_ROOT": ws,
-           "PMO_LOCALIZED_NEEDLES": needles}
-    times = []
-    for _ in range(10):
-        start = time.perf_counter()
-        subprocess.run(argv, input=text, env=env, capture_output=True, text=True)
-        times.append((time.perf_counter() - start) * 1000)
-    return statistics.median(times)
-guard = median(["/bin/bash", os.path.join(hooks, name)], payload)
-alone = median([sys.executable, os.path.join(hooks, "lib", "resolve-path-organization.py"), "--root",
-                ws + "/projects", "--workspace-root", ws, ws + "/projects/proj-a/notes.md"], "")
-print(f"MEASURED: one evaluated write, median of 10: guard {guard:.0f} ms, resolver alone {alone:.0f} ms")
-def call(ws, kind):
+# --- The time of one call, on what each install really has: a config file, the pages an install
+# keeps in _config, its own protection list, and the mode the guard ships in. With no organization
+# the generator writes no list, or one with a neutral block alone when the people roster names
+# somebody.
+for w in w0 w1 w4; do
+  put "${SB}/${w}/home/.config/pmo-platform/platform-config.toml" $'[security_hooks]\nmaster_enabled = false\n'
+  for f in SESSION_STATE CORRECTIONS PORTFOLIO; do put "${SB}/${w}/projects/_config/${f}.md" $'First line.\n'; done
+done
+printf '# protection-list: generated v1\n# protection: organization=neutral confidence=high\nExample Person\n' > "${SB}/roster.txt"
+printf warn > "${SB}/full/.claude/hooks/.org-write-guard-mode"
+long_write "${SB}/w1/projects/proj-a/new.md" 30000 "Done." | "$JQ" -c --arg d "${SB}/w1" '. + {cwd:$d}' > "${SB}/long-write"
+# One round runs every case once, in a new order, so a busy moment falls on all of them alike. The
+# resolver is timed in the workspace the guard is timed in, on the file the guard is asked about.
+# Each case is read by the clock and in CPU time: the user and system time of the case and of every
+# process it waits for. The clock also counts the wait for a free CPU, which on a shared runner can
+# be most of it; CPU time leaves that wait out (HDATA-COST in block-rm-prefer-trash.test.sh). The
+# control is a file write with one more resolver call in front of it, timed as one case: a guard
+# slower by that much has to come out over the limit. The last cases are for scale: other hooks on
+# the same two calls.
+"$PY" - "${SB}/full/.claude/hooks" "$HOOK_FILE" "${SB}" "$LIST" "$ONE_LIST" "$SRC_HOOK_DIR" "$UTF8" > "${SB}/cost" <<'PY' || true
+import json, os, platform, random, resource, statistics, subprocess, sys, time
+hooks, name, box, four, one, shipped, utf8 = sys.argv[1:]
+LIMIT, ROUNDS = 1.25, 10 if os.environ.get("GITHUB_ACTIONS") == "true" else 20
+installs = (("no organization", "w0", box + "/no-such-list.txt"), ("no organization, a roster", "w0", box + "/roster.txt"),
+            ("one organization", "w1", one), ("four organizations", "w4", four))
+def payload(ws, kind):
     if kind == "shell command":
-        return json.dumps({"tool_name": "Bash", "tool_input": {"command": "git status --short && ls docs"}})
-    return json.dumps({"tool_name": "Edit", "tool_input": {"file_path": ws + "/projects/proj-a/notes.md",
+        return json.dumps({"tool_name": "Bash", "cwd": ws, "tool_input": {"command": "git status --short && ls docs"}})
+    return json.dumps({"tool_name": "Edit", "cwd": ws, "tool_input": {"file_path": ws + "/projects/proj-a/notes.md",
                        "old_string": "Second line.", "new_string": "A new line."}})
+control = "no organization, one more resolver call"
+cases = {}   # what is timed: the calls, one after the other, and their environment
+for what, world, needles in installs:
+    ws = f"{box}/{world}"
+    env = {"PATH": "/usr/bin:/bin", "HOME": ws + "/home", "CLAUDE_WORKSPACE_ROOT": ws,
+           "PMO_SCOPE_GUARD_ROOT": ws, "PMO_LOCALIZED_NEEDLES": needles}
+    resolver = ([sys.executable, os.path.join(hooks, "lib", "resolve-path-organization.py"),
+                 "--root", ws + "/projects", "--workspace-root", ws, ws + "/projects/proj-a/notes.md"], "")
+    for kind in ("file write", "shell command"):
+        cases[f"guard, one {kind}, {what}"] = ([(["/bin/bash", os.path.join(hooks, name)], payload(ws, kind))], env)
+    cases[f"resolver alone, {what}"] = ([resolver], env)
+    if what == "no organization":
+        cases[f"guard, one file write, {control}"] = ([resolver] + cases[f"guard, one file write, {what}"][0], env)
 for kind in ("file write", "shell command"):
-    for world, count in (("w0", "no organization"), ("w1", "one organization"), ("w4", "four organizations")):
-        ms = median(["/bin/bash", os.path.join(hooks, name)], call(f"{box}/{world}", kind), f"{box}/{world}")
-        print(f"MEASURED: guard, one {kind}, {count}: {ms:.0f} ms")
     for other in ("block-destructive.sh", "block-autonomy-ceiling.sh"):
         path = os.path.join(shipped, other)
         if os.path.isfile(path):
-            print(f"MEASURED: {other}, one {kind}, for scale: {median(['/bin/bash', path], call(ws, kind)):.0f} ms")
+            cases[f"{other}, one {kind}, for scale"] = ([(["/bin/bash", path], payload(ws, kind))], env)
+def cpu():
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return used.ru_utime + used.ru_stime
+def load(): return " ".join(f"{n:.1f}" for n in os.getloadavg())
+print(f"MEASURED: on {platform.system()} {platform.release()} {platform.machine()}, {os.cpu_count()} cores; load before: {load()}")
+clock, spent, ends, order = {c: [] for c in cases}, {c: [] for c in cases}, {c: set() for c in cases}, list(cases)
+for _ in range(ROUNDS):
+    random.shuffle(order)
+    for case in order:
+        calls, env = cases[case]
+        used, start = cpu(), time.perf_counter()
+        ended = tuple(subprocess.run(argv, input=text, env=env, capture_output=True, text=True).returncode for argv, text in calls)
+        clock[case].append((time.perf_counter() - start) * 1000)
+        spent[case].append((cpu() - used) * 1000)
+        ends[case].add(ended)
+print(f"MEASURED: load after: {load()}; median of {ROUNDS} rounds, fastest and slowest beside it")
+middle = {case: (statistics.median(clock[case]), statistics.median(spent[case])) for case in cases}
+def spread(taken): return f"{statistics.median(taken):.0f} ms ({min(taken):.0f} to {max(taken):.0f})"
+for case in cases:
+    ended = ", ".join(sorted("+".join(map(str, codes)) for codes in ends[case]))
+    print(f"MEASURED: {case}: {spread(clock[case])}, CPU {spread(spent[case])}, exit {ended}")
+# A call that failed is quick, so a time counts only when every call ended as it should: the guard
+# lets the write through, and the resolver gives one answer (1, 2 and 3 are its errors). A call that
+# shows no CPU time was not measured. Neither holds a time against a limit, so both are judged on
+# every machine. "Room" is how much slower the write could be and still be within the limit, so a
+# smaller slowdown is not seen. Below zero, the write is over by that much.
+def verdict(what, against):
+    write, alone = f"guard, one file write, {what}", f"resolver alone, {against}"
+    (now, cpu_now), (one_call, cpu_call) = middle[write], middle[alone]
+    if min(spent[write] + spent[alone]) <= 0:
+        return "broken, a call with no CPU time"
+    ratio, cpu_ratio = now / one_call, cpu_now / cpu_call
+    sides = ["within" if r <= LIMIT else "over" for r in (ratio, cpu_ratio)]
+    if (len(ends[alone]) != 1 or ends[alone] & {(1,), (2,), (3,)} or any(codes[-1] != 0 for codes in ends[write])
+            or any(codes[:-1] not in {(), *ends[alone]} for codes in ends[write])):
+        sides = ["broken", "broken"]
+    return (f"clock {sides[0]} {ratio:.2f}, CPU {sides[1]} {cpu_ratio:.2f} times one resolver call"
+            f" ({now:.0f} and {one_call:.0f} ms, CPU {cpu_now:.0f} and {cpu_call:.0f} ms), limit {LIMIT},"
+            f" room {LIMIT * one_call - now:.0f} ms, CPU {LIMIT * cpu_call - cpu_now:.0f} ms")
+for what, against in [(what, what) for what, _world, _needles in installs] + [(control, "no organization")]:
+    print(f"MEASURED: ratio, {what}: {verdict(what, against)}")
+# Printed and never graded: a very long write. The cases above set no locale, so the shell reads bytes
+# there. This one sets a UTF-8 locale, in which a long text costs the shell most.
+with open(box + "/long-write", "rb") as file: text = file.read()
+(calls, env), taken, ended = cases["guard, one file write, one organization"], [], set()
+for _ in range(5):
+    start = time.perf_counter()
+    ended.add(subprocess.run(calls[0][0], input=text, env={**env, "LC_ALL": utf8}, capture_output=True).returncode)
+    taken.append((time.perf_counter() - start) * 1000)
+print(f"MEASURED: not graded: guard, a file write of {len(text) / 1e6:.1f} MB, one organization, locale"
+      f" {utf8 or 'none'}: {spread(taken)}, median of {len(taken)} rounds, exit {'+'.join(map(str, sorted(ended)))}")
 PY
+cat "${SB}/cost"
+# cost_limit NAME INSTALL SIDE — the write there costs at most 1.25 resolver calls (SIDE within), or
+# the control costs more (SIDE over). The guard runs on a person's machine, so that is where the
+# limit is graded, by the clock. A shared CI runner starts programs at a pace of its own: there both
+# ratios are printed, and only a measurement that broke fails. Each line of a figure starts with
+# MEASURED:, the one prefix the runner shows from a run that passed.
+cost_limit() {
+  local got; got="$(sed -n "s/^MEASURED: ratio, ${2}: //p" "${SB}/cost")"
+  case "${GITHUB_ACTIONS:-}/${got}" in
+    */|*/*broken*) bad "${1} ${2}" "${got:-no figure}" ;;
+    true/*) echo "MEASURED: not graded on a shared runner: ${1} ${2}: ${got}" ;;
+    */"clock ${3} "*) ok "${1} ${2}: ${got}" ;;
+    *) bad "${1} ${2}" "${got}" ;;
+  esac
+}
+cost_limit "[cost-limit:none]" "no organization" within
+cost_limit "[cost-limit:none]" "no organization, a roster" within
+cost_limit "[cost-limit:one]" "one organization" within
+cost_limit "[cost-limit:control]" "no organization, one more resolver call" over
+
+echo "===== The programs one call starts ====="
+# A start costs more on a busy machine, so what a write starts below two organizations is held as a
+# list, which no load changes. The copy of the hook folder looks for every program in a folder of its
+# own, the bare names included: each name there writes itself down and then runs the real program. It
+# also writes down each question to the scope library, which starts subshells and no program. Not
+# seen: any other subshell, and a program named by a path outside /usr/bin and /bin. The lists also
+# depend on files that the Cost section creates in w0, w1 and w4, so a change there can change them.
+noting() {   # FOLDER [LINE] — make the hook folder FOLDER such a copy, with LINE first in survey()
+  mk_hooks "$1"; printf warn > "${SB}/$1/.claude/hooks/.org-write-guard-mode"
+  "$PY" - "${SB}/$1" "$JQ" "${2:-}" <<'PY'
+import pathlib, re, sys
+base, jq, line = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+programs, hooks = base / "bin", base / ".claude/hooks"
+programs.mkdir()
+note = programs / ".note"
+note.write_text(f'''#!/bin/bash
+name="${{0##*/}}"
+printf '%s\\n' "$name" >> "{base}/starts"
+case "$name" in
+  stat) echo 0; exit 0 ;;                 # the owner of a jq is root, so the first one found is taken
+  jq) exec "{jq}" "$@" ;;
+  bash) exec -a "$0" /bin/bash "$@" ;;    # by this name, so that $BASH leads here too
+esac
+for real in "/usr/bin/$name" "/bin/$name"; do if [ -x "$real" ]; then exec "$real" "$@"; fi; done
+''', encoding="utf-8")
+note.chmod(0o755)
+for name in {"jq"} | {p.name for folder in ("/usr/bin", "/bin") for p in pathlib.Path(folder).iterdir()}:
+    (programs / name).symlink_to(note.name)
+for path in [*hooks.glob("*.sh"), *hooks.glob("lib/*.sh")]:
+    text = re.sub(r'(?<![\w.}/])(?:/usr)?/bin(?=[/:"])', str(programs), path.read_text(encoding="utf-8"))
+    text = text.replace("\nscope_guard_in_scope() {\n", f"\nscope_guard_in_scope() {{\n  echo scope-question >> '{base}/starts'\n")
+    path.write_text(text.replace("\nsurvey() {\n", f"\nsurvey() {{\n  {line}\n") if line else text, encoding="utf-8")
+PY
+}
+starts() {   # NAME FOLDER WORLD LIST WANT — an ordinary write there is let through and starts WANT
+  local rc=0 got; : > "${SB}/$2/starts"
+  ordinary "$3" | "$JQ" -c --arg d "${SB}/$3" '. + {cwd:$d}' | env -u CLAUDE_HOOK_BYPASS -u PMO_PLATFORM_CONFIG_ROOT HOME="${SB}/$3/home" \
+    CLAUDE_WORKSPACE_ROOT="${SB}/$3" PMO_SCOPE_GUARD_ROOT="${SB}/$3" PMO_LOCALIZED_NEEDLES="$4" \
+    "${SB}/$2/bin/bash" "${SB}/$2/.claude/hooks/${HOOK_FILE}" > "${SB}/out" 2>&1 || rc=$?
+  cat "${SB}/out" >> "$ALL_OUTPUT"
+  got="exit ${rc}:$(LC_ALL=C sort "${SB}/$2/starts" | uniq -c | awk '{ printf " %s %s", $2, $1 }')"
+  if [ "$got" = "exit 0: $5" ]; then ok "$1"; else bad "$1" "want [exit 0: $5] got [${got}]. Find the new start in the guard, or, if the guard did not change, correct this list on purpose."; fi
+}
+noting starts; noting starts-more ': "$(tr -d x < /dev/null 2> /dev/null)"'
+starts "[starts:none] no organization" starts w0 "${SB}/no-such-list.txt" "awk 3 bash 4 cat 1 jq 1 stat 1"
+starts "[starts:none] no organization, a roster" starts w0 "${SB}/roster.txt" "awk 3 bash 4 cat 1 jq 1 stat 1"
+starts "[starts:one] one organization" starts w1 "$ONE_LIST" "awk 3 bash 4 cat 1 grep 1 jq 1 scope-question 1 stat 1"
+starts "[starts:control] one more program, in a subshell, its errors hidden" starts-more w1 "$ONE_LIST" "awk 3 bash 4 cat 1 grep 1 jq 1 scope-question 1 stat 1 tr 1"
+starts "[starts:control] four organizations, where the scan core is asked" starts w4 "$LIST" "awk 3 bash 4 cat 2 jq 1 python3 1 scope-question 1 stat 1 tr 1"
+
+echo "===== The locale after the one read ====="
+# The guard looks for a call's line breaks in the C locale, and all it does afterwards is done in the
+# locale of the call. This copy writes down, right after the read of a long write: that the one read
+# was enough, the LC_ALL a program started there gets, and how many characters the shell counts in
+# one letter of two bytes.
+noting locale 'x="$(printf "\303\251")"; printf "%s|%s|%s" "$AT_ONCE" "$(/usr/bin/printenv LC_ALL || echo unset)" "${#x}" > "${HOOK_DIR}/locale-said"'
+in_locale() {   # NAME WANT ENV… — with ENV set and no other locale, a program gets WANT as its LC_ALL
+  local name="[one-read:locale] $1" want="0 yes|$2|1" h="${SB}/locale/.claude/hooks" rc=0 got; shift 2
+  : > "${h}/locale-said"
+  env -u CLAUDE_HOOK_BYPASS -u PMO_PLATFORM_CONFIG_ROOT -u LC_ALL -u LC_CTYPE -u LANG HOME="${SB}/w1/home" \
+    CLAUDE_WORKSPACE_ROOT="${SB}/w1" PMO_SCOPE_GUARD_ROOT="${SB}/w1" PMO_LOCALIZED_NEEDLES="$ONE_LIST" "$@" \
+    "${SB}/locale/bin/bash" "${h}/${HOOK_FILE}" < "${SB}/long-write" > "${SB}/out" 2>&1 || rc=$?
+  cat "${SB}/out" >> "$ALL_OUTPUT"
+  got="${rc} $(cat "${h}/locale-said")"
+  if [ "$got" = "$want" ]; then ok "$name"; else bad "$name" "want [${want}] got [${got}]"; fi
+}
+in_locale "LC_ALL is set" "$UTF8" LC_ALL="$UTF8"
+in_locale "LC_ALL is empty, and LANG says which" "" LC_ALL= LANG="$UTF8"
+in_locale "LC_ALL is unset, and LANG says which" unset LANG="$UTF8"
+in_locale "LC_ALL and LANG are unset, and LC_CTYPE says which" unset LC_CTYPE="$UTF8"
+
+echo "===== Where a path lies ====="
+# A folder test asks the disk first and the scope library second, and either yes is a yes. At four
+# organizations a write taken as inside the workspace starts the scan core once. One taken as outside
+# starts nothing, because its text holds no entry.
+lies() { counted "[folders:$1] $2" "$3" w4 "$4" "$(p_write "$5" "A new line.")"; }   # NAME WHAT WANT CWD PATH
+lies link "through a linked folder that leads in" 1 "$OUT" "${SB}/link-ws/projects/proj-a/notes.md"
+lies link "the same, to a folder that is not there yet" 1 "$OUT" "${SB}/link-ws/projects/new/deep/page.md"
+ln -s "$OUT" "${OPS4}/link-out"
+lies link "a link in the projects folder that leads out" 1 "$OUT" "${OPS4}/link-out/page.md"
+lies new "a folder that is not there yet" 1 "$OUT" "${OPS4}/new/deep/page.md"
+lies dots "a path with .. that leads in" 1 "$OUT" "${OUT}/../w4/projects/new/page.md"
+lies dots "a path with .. that leads out" 0 "" "${SB}/w4/../outside/page.md"
+lies slash "a path with a slash at its end" 1 "$OUT" "${OPS4}/new/"
+CASE_ENV="CLAUDE_WORKSPACE_ROOT=${SB}/w4/ PMO_SCOPE_GUARD_ROOT=${SB}/w4/"
+lies slash "a workspace set with a slash at its end" 1 "$OUT" "${OPS4}/proj-a/notes.md"
+lies sibling "a folder whose name only begins like the workspace's" 0 "" "${SB}/w4Sandbox/projects/proj-a/page.md"
+counted "[folders:sibling] an owner key, in a folder whose name only begins like the projects folder's" 0 w1 "" "$(p_write "${SB}/w1/projects-more/page.md" "$(person_text new org-a)")"
+counted "[folders:sibling] the word, in a folder whose name only begins like _config" 0 w1 "" "$(p_write "${SB}/w1/projects/_config-more/page.md" "An Organization.")"
+counted "[folders:sibling] control: the word, in _config" 1 w1 "" "$(p_write "${SB}/w1/projects/_config/page.md" "An Organization.")"
+CASE_ENV="PMO_PLATFORM_CONFIG_ROOT=${SB}/new-config/"
+arm "[folders:slash] a config folder that is not there yet, set with a slash at its end" warn "$(CLASS config-apply)" "$(p_bash "$MC ${SB}/new-config --apply")"
+# The disk cannot answer for a folder that is not there, so here only the library says yes.
+mk_world wfirst ""; ln -s "${SB}/wfirst/projects" "${SB}/wfirst/linked"
+counted "[folders:library] the first record, through a link, before _config is there" 1 wfirst "" "$(p_write "${SB}/wfirst/linked/_config/org-a.md" "$(org_text org-a active)")"
+
+echo "===== A workspace setting that names a folder that was not found ====="
+# setting ENV [HOOKS] — one file write, sent twice at enforce with ENV set. The error log already holds
+# an older line of this guard and today's line of another hook, and neither may stand in for today's
+# own. Leaves both exit codes in CODES, what was printed in ${SB}/err, and in TOLD the lines added to
+# the log, the most on one day, or "other" when a line that is not this one was added.
+setting() {
+  local h="${SB}/${2:-full}/.claude/hooks" rc i
+  local said="WORKSPACE-MISSING: a workspace setting, CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT, names a folder that was not found; the checks may not have run"
+  CODES=""; : > "${SB}/err"; : > "${h}/org-write-guard-warn-log.jsonl"; : > "${h}/block-log.jsonl"
+  [ -d "${h}/hook-errors.log" ] || printf '2001-01-01T00:00:00Z [block-org-write-guard] %s\n%s [another-hook] %s\n' \
+    "$said" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$said" > "${h}/hook-errors.log"
+  printf enforce > "${h}/.org-write-guard-mode"
+  for i in 1 2; do
+    rc=0
+    # shellcheck disable=SC2086
+    printf '%s' "$SETTING_CALL" | env -u CLAUDE_HOOK_BYPASS -u PMO_PLATFORM_CONFIG_ROOT HOME="${SB}/home" \
+      PMO_LOCALIZED_NEEDLES="$LIST" $1 /bin/bash "${h}/${HOOK_FILE}" >> "${SB}/err" 2>&1 || rc=$?
+    CODES="${CODES}${rc} "
+  done
+  TOLD="$(sed 1,2d "${h}/hook-errors.log" 2>/dev/null | awk -v said=" [block-org-write-guard] ${said}" '
+    substr($0, 21) != said { other = 1 }   # the time stamp is 20 characters
+    { day = substr($0, 1, 10); if (++n[day] > most) most = n[day] }
+    END { print (other ? "other" : most + 0) }')"
+  ROWS="$(cat "${h}/org-write-guard-warn-log.jsonl" "${h}/block-log.jsonl" | wc -l | tr -d ' ')"
+  cat "${SB}/err" "${h}/hook-errors.log" >> "$ALL_OUTPUT" 2>/dev/null
+}
+SETTING_CALL="$(p_edit "${OUT}/file.md" "First line." "A new line." | "$JQ" -c --arg d "$OUT" '. + {cwd:$d}')"
+MISSING_ENV="PMO_SCOPE_GUARD_ROOT= CLAUDE_WORKSPACE_ROOT=${SB}/not-there"
+CORRECT_ENV="PMO_SCOPE_GUARD_ROOT= CLAUDE_WORKSPACE_ROOT=${SB}/w4"
+setting "$MISSING_ENV"
+if [ "${CODES}${TOLD} ${ROWS}" = "0 0 1 0" ] && grep -qF ":WORKSPACE-MISSING] WARN" "${SB}/err"; then ok "[missing-setting:one-row] two writes, one new line, nothing refused"
+else bad "[missing-setting:one-row] two writes, one new line, nothing refused" "exits ${CODES}lines ${TOLD} rows ${ROWS}"; fi
+says "[missing-setting:named] the notice names the two settings, as the line does" "Correct the setting: CLAUDE_WORKSPACE_ROOT or PMO_SCOPE_GUARD_ROOT."
+setting "$CORRECT_ENV"
+if [ "${CODES}${TOLD} ${ROWS}" = "0 0 0 0" ] && [ ! -s "${SB}/err" ]; then ok "[correct-setting:no-row] two writes, no line, nothing printed"
+else bad "[correct-setting:no-row] two writes, no line, nothing printed" "exits ${CODES}lines ${TOLD} rows ${ROWS}"; fi
+# A day is a UTC day, whatever the machine's time zone. One of these two zones is 14 hours ahead of
+# UTC and the other 12 hours behind, so at any hour one of them has another date than UTC.
+GOT=""
+for zone in UTC-14 UTC+12; do setting "${MISSING_ENV} TZ=${zone}"; GOT="${GOT}${CODES}${TOLD} ${ROWS} "; done
+if [ "$GOT" = "0 0 1 0 0 0 1 0 " ]; then ok "[missing-setting:utc-day] two writes, one new line, in a time zone with another date"
+else bad "[missing-setting:utc-day] two writes, one new line, in a time zone with another date" "exits, lines and rows in each zone: ${GOT}"; fi
+# A setting that names a file names no folder.
+setting "PMO_SCOPE_GUARD_ROOT= CLAUDE_WORKSPACE_ROOT=${LIST}"
+if [ "${CODES}${TOLD} ${ROWS}" = "0 0 1 0" ] && grep -qF ":WORKSPACE-MISSING] WARN" "${SB}/err"; then ok "[missing-setting:file] a setting that names a file: one new line"
+else bad "[missing-setting:file] a setting that names a file: one new line" "exits ${CODES}lines ${TOLD} rows ${ROWS}"; fi
+# A log that cannot be opened: the notice comes each time, and nothing else is printed.
+mk_hooks no-error-log; mkdir "${SB}/no-error-log/.claude/hooks/hook-errors.log"
+setting "$MISSING_ENV" no-error-log
+SAID="$(wc -l < "${SB}/err" | tr -d ' ') $(grep -cF ":WORKSPACE-MISSING] WARN" "${SB}/err")"
+if [ "${CODES}${ROWS} ${SAID}" = "0 0 0 2 2" ]; then ok "[missing-setting:no-log] a log that cannot be opened: two notices and nothing else"
+else bad "[missing-setting:no-log] a log that cannot be opened: two notices and nothing else" "exits ${CODES}rows ${ROWS}, lines and notices ${SAID}"; fi
+# One organization, a session inside the workspace, and the setting for the governed folder wrong.
+SETTING_CALL="$(ordinary w1 | "$JQ" -c --arg d "${SB}/w1" '. + {cwd:$d}')"
+setting "PMO_SCOPE_GUARD_ROOT=${SB}/not-there CLAUDE_WORKSPACE_ROOT=${SB}/w1 PMO_LOCALIZED_NEEDLES=${ONE_LIST}"
+if [ "${CODES}${TOLD} ${ROWS}" = "0 0 1 0" ] && grep -qF ":WORKSPACE-MISSING] WARN" "${SB}/err"; then ok "[missing-setting:inside] one organization, a session inside the workspace: one new line"
+else bad "[missing-setting:inside] one organization, a session inside the workspace: one new line" "exits ${CODES}lines ${TOLD} rows ${ROWS}"; fi
 
 echo "===== What the hook says ====="
 LEAKS=""

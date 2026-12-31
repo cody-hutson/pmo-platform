@@ -168,33 +168,39 @@ Two controls do reach the body surface: the agent-side pre-write guards that rea
 the text a gh command posts, through one shared reader,
 `core/hooks/lib/hosted-body.sh`.
 
-- The **path-leak guard** scans a posted body for an operator-local path and for
-  a reference to the operator's local auto-memory store. Both classes report one
-  rule ID, and each log row names its class.
+- The **path-leak guard** scans a posted title and body for an operator-local path
+  and for a reference to the operator's local auto-memory store. Both classes
+  report one rule ID. Each notice of a match and its log row name the class and the
+  place, and neither repeats the text. A notice about an operand that can't be read
+  names the field and the reason. It quotes the operand as it was written, unless
+  the same call also has a match.
 - The **scope-segregation guard** scans a posted title and body bound for a
   mapped public destination for private markers.
 
-Both read the forms in the table below, and neither reads the command string
-itself, so an operand path is never taken for content. An operand the reader
+Both read the forms in the table below, each on the gh commands that its own gate
+admits, and neither reads the command string itself, so an operand path is never
+taken for content. An operand the reader
 cannot read is not a clean result. The path-leak guard reports it as not
 evaluated; the scope-segregation guard fails it closed as an incomplete
 extraction, after scanning whatever it could read. Both verdicts are
 mode-coupled. A command longer than 65,536 characters, or a read that passes its
-120-second deadline, is not evaluated either. The forms the guards do not reach
-are named in the table's last row.
+120-second deadline, is not evaluated either. This isn't complete. gh takes a flag
+and its text in more ways than the reader follows, and text written in one of
+those can go unread without a report. The table's last row names the main forms
+the guards do not reach.
 
 <!-- design-artifact: flow-class=data-flow; name=hosted-body-posting-forms; depicts=core/hooks/lib/hosted-body.sh -->
 | Form | Operand as written | Resolution | Read by path-leak | Read by scope-seg | Unread reason |
 |---|---|---|---|---|---|
-| Inline body or title | `--body` / `-b`, `--title` / `-t`; `gh api -f` / `--raw-field` and `-F` / `--field` with `body=` (and `title=`) | Literal text, and variables from a literal assignment earlier in the same command | Body only | Body and title | `unresolved` when the value is made only of unresolved expansions; literal text beside them is scanned |
-| Body file | `--body-file P`, `--body-file=P`, `-F P`, `-FP`; `-F` / `--field body=@P` in every family, and `title=@P` in `gh api` (scope guard only) | `P` quoted, bare or a variable, by the closed grammar; a relative `P` against the last literal `cd`, else the payload's working directory | Yes | Yes | `unresolved` (built at run time, or after a `cd` whose target is not literal); `absent`; `unreadable` (including a FIFO or a device); `oversize` (over 1 MiB); `written-in-command` (a `>`, `>>` or `tee` earlier in the same command targets it) |
-| Stdin body | `--body-file -`, `-F body=@-`, `--input -` | The invocation's own here-document, a `cat <<…` stage piped into it, a here-string, or a `< path` redirect | Yes | Yes | `stdin` for any other stdin |
-| `gh api --input` payload | `--input P` | Valid JSON: the string values of `body` (and `title`, for the scope guard) at any depth. Anything else is scanned raw and is not evaluated | Yes | Yes | As a body file |
+| Inline body or title | `--body` / `-b`, `--title` / `-t`; `gh api -f` / `--raw-field` and `-F` / `--field` with `body=` (and `title=`) | Literal text, and variables from a literal assignment earlier in the same command | Body and title | Body and title | `unresolved` when the value is made only of unresolved expansions; literal text beside them is scanned |
+| Body file | `--body-file P`, `--body-file=P`, `-F P`, `-FP`; `-F` / `--field body=@P` in every family, and `title=@P` in `gh api` | `P` quoted, bare or a variable, by the closed grammar; a relative `P` against the last literal `cd`, else the payload's working directory | Yes | Yes | `unresolved` (built at run time, or after a `cd` whose target is not literal); `absent`; `unreadable` (including a FIFO or a device); `oversize` (over 1 MiB); `written-in-command` (a `>`, `>>` or `tee` earlier in the same command targets it) |
+| Stdin body or title | `--body-file -`, `-F body=@-`, `-F title=@-` in `gh api`, `--input -` | The invocation's own here-document, a `cat <<…` stage piped into it, a here-string, or a `< path` redirect | Yes | Yes | `stdin` for any other stdin |
+| `gh api --input` payload | `--input P` | Valid JSON: the string values of `body` and `title` at any depth. Anything else is scanned raw and is not evaluated | Yes | Yes | As a body file |
 | Here-document | `cat > P <<'EOF'` before `--body-file P`; `--body "$(cat <<'EOF' … )"` | Counts as read for an operand only when it is the invocation's own stdin, or its `cat` / `tee` consumer writes the operand's path. Every payload is scanned as content | Yes | Yes | Otherwise the operand keeps its own reason |
-| Command substitution | `--body "$(cat P)"`, `$(< P)`, `$(/bin/cat P)`; the body of `$( … )` or a backtick pair | Read with the same grammar, to a depth of 3 | Yes | Yes | `unresolved` for any other substitution |
-| Program string | `bash -c '…'`, `eval "…"`, `echo "…"` holding a gh invocation | Scan-only: its readable bodies are scanned | Yes | Yes | Tagged `nested-unread`, never reported |
+| Command substitution | `--body "$(cat P)"`, `--title "$(cat P)"`, `$(< P)`, `$(/bin/cat P)`; the body of `$( … )` or a backtick pair | Read with the same grammar, to a depth of 3 | Yes | Yes | `unresolved` for any other substitution |
+| Program string | `bash -c '…'`, `eval "…"`, `echo "…"` holding a gh invocation | Scan-only: its readable titles and bodies are scanned | Yes | Yes | Tagged `nested-unread`, never reported |
 | Project item | `gh project item-create` / `item-add` with `--body`, `--title` | As inline | No (its gate does not admit the family) | Yes | As inline |
-| **Not reached** | `gh project item-*` in the path-leak guard; a nested operand the reader cannot read; nesting deeper than 3; gh run inside a script the command runs | — | — | — | — |
+| **Not reached** | A gh command that the guard's own gate does not admit, every `gh project` command in the path-leak guard among them; some ways of writing a flag and its text; a nested operand the reader cannot read; nesting deeper than 3; gh run inside a script the command runs | — | — | — | — |
 
 **Their limits are their own, and they are stated where they live:** they fire
 only on the agent's own tool calls, never on a hand-typed command or a web-UI

@@ -16,8 +16,9 @@
 #   This is the .example TEMPLATE (tracked, public-safe, ZERO real names). It is
 #   never copied. The real list is written only by
 #   core/deploy/generate-protection-needles.py, from each Organization record's
-#   `protection` (docs/organizations.md § Protection); install and update never
-#   write it. The resolved path is owned by core/deploy/lib-instance-path.sh
+#   `protection`, the names on the Person records and the people roster
+#   (docs/organizations.md § Protection); install and update never write it. The
+#   resolved path is owned by core/deploy/lib-instance-path.sh
 #   (pmo_localized_needles); default <instance-dir>/localized-context-needles.txt,
 #   override via PMO_LOCALIZED_NEEDLES.
 #
@@ -51,7 +52,7 @@
 # when filing to a scope:public tracker.
 #
 # # protection-list: generated v1
-# # Generated from Organization records by core/deploy/generate-protection-needles.py.
+# # Generated from Organization records, Person records and the people roster by core/deploy/generate-protection-needles.py.
 # # Do not add entries by hand: a hand-added line is kept, moved to the neutral block.
 # # protection: organization=organization-a confidence=high
 # Organization A

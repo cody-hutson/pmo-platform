@@ -206,6 +206,14 @@ class Box(theirs.Box):
         # A real archived organization has been through the harness, so its journal is there.
         self.write("projects/_config/.migration-harness-journal.jsonl", '{"event": "x", "run_id": "y"}\n')
 
+    def write(self, rel, text="text\n") -> Path:
+        """A Person page without a full_name stops the protection list. One that an arm, or the
+        borrowed workspace, writes so gets a name too short for the list: it changes no count."""
+        kind = "entity_type: Person\n"
+        if isinstance(text, str) and kind in text and "full_name:" not in text:
+            text = text.replace(kind, f"{kind}full_name: Ann\n", 1)
+        return super().write(rel, text)
+
     def record(self, oid, **kw) -> Path:
         kw.setdefault("state", "archived" if oid == "org-a" else "active")
         return self.write(f"projects/_config/{oid}.md", org(oid, **kw))
@@ -844,7 +852,10 @@ def dispose_open_reasons(box):
     box.write("pmo-instance/people-roster.yaml", theirs.UNCLEAR[0][1])
     with box.unchanged("a disposal with an unclear roster"):
         told = box.refuses("open-items", "--dispose", "x")
-        expect("roster-unreadable=1: repair the people roster." in told, f"an unclear roster: {told}")
+        expect("roster-unreadable=1: repair the people roster, or the Person record, Organization record or exemption file "
+               "that stops the generator's preview. In docs/organizations.md, the part \"Person records that stop a run\" "
+               "says how to find a Person page that the preview does not name." in told, f"an unclear roster: {told}")
+        expect("\n**Person records that stop a run.** " in theirs.GUIDE.read_text(encoding="utf-8"), "the guide has no such part")
         same([line for line in box.listed() if "roster:bee" in line], [], "its entries on the list")
     (box.ws / "pmo-instance/people-roster.yaml").unlink()
     # A folder of the platform's own state that nobody could look into may hold more of org-a's.
@@ -879,8 +890,10 @@ def dispose_open_reasons(box):
 
 
 @arm(('    if plan.dropped:\n', '    if False:\n'),
-     ('return len(held(keys) - after - own), {', 'return len(held(keys) - after), {'),
-     ('if pid not in gone})', 'if pid in keys})'),
+     ('return len(held(people) - after - own), {', 'return len(held(people) - after), {'),
+     ('if pid not in gone})', 'if pid in people})'),
+     ('g.people_join(entries, persons, heads, orgs, head_of, exempt)',
+      'g.roster_join(entries, heads, orgs, head_of, {pid: person["key"] for pid, person in persons.items()}, exempt)'),
      ('if part.name == "people-roster" and part.path.split(":", 1)[1] in unprotected:', 'if False:'))
 def dispose_stops_when_protection_would_drop(box):
     def roster(hint=""):
@@ -890,9 +903,9 @@ def dispose_stops_when_protection_would_drop(box):
     roster()
     with box.unchanged("a disposal that stops"):
         text = box.refuses("protection-would-drop", "--dispose", "x")
-        same(text.split(": ", 1)[1], "1 roster names would leave this organization's protection. Add each to protection in "
-             "its Organization record, then write the list again.\n", "the message")
-        expect("STOP protection-would-drop: 1 roster names" in box.run()[1], "the preview does not say it")
+        same(text.split(": ", 1)[1], "1 names of people would leave this organization's protection. Add each to protection "
+             "in its Organization record, then write the list again.\n", "the message")
+        expect("STOP protection-would-drop: 1 names of people" in box.run()[1], "the preview does not say it")
         same(box.listed()[-1], ["NO DIGEST: settle what stops it first"], "the list's last line")
     warned = [["yours", "parts", "people-roster", "roster:ann", "",
                "remove this line only after the name is in the record's protection"]]
@@ -906,6 +919,21 @@ def dispose_stops_when_protection_would_drop(box):
     same((box.plan().dropped, box.plan().stops), (0, ()), "with the name in the record's protection")
     same([line[-1] for line in box.listed() if line[1:2] == ["parts"]], ["remove this line when the disposal is done"],
          "the line once the record holds the name")
+    # The same person with no entry on the roster: the Person record alone puts the name on the list.
+    box.write("pmo-instance/people-roster.yaml", "people: []\n")
+
+    def person(pid, **kv):
+        box.write(f"projects/_pmo/people/{pid}.md", rec(entity_type="Person", person_id=pid, **kv))
+    person("operator-a", full_name="Operator A")
+    person("operator-b", full_name="Operator B")
+    person("ann", full_name="Ann Example", owner_org_id="org-a")
+    same((box.plan().dropped, box.plan().stops), (0, ()), "a Person record's name, in the record's protection")
+    box.record("org-a", owned=("projects/org-a-home",))
+    same((box.plan().dropped, box.plan().stops), (1, ()), "a Person record's name")
+    person("ann", full_name="Ann Example", aliases='["Samplia"]', owner_org_id="org-a")
+    same(box.plan().dropped, 2, "with a name that waits for the operator's answer")
+    box.write("pmo-instance/localized-context-needles.txt.exempt", "samplia\n")
+    same(box.plan().dropped, 1, "with that name on an exemption line")
 
 
 @arm(('        if count == 1:\n            answer', '        if False:\n            answer'),
@@ -3179,7 +3207,8 @@ def dispose_keeps_the_operator_person(box):
     stay = {person(pid, "org-a") for pid in ("operator-a", "helper", "elder")}     # each is named by one record
     goes = person("ann", "org-a")
     person("operator-b", "org-b")
-    box.record("org-a", owned=("projects/org-a-home",), supersedes="org-old")
+    box.record("org-a", owned=("projects/org-a-home",), supersedes="org-old",
+               extra='protection:\n  - kind: name\n    value: "Person ann"\n    confidence: high')
     box.record("org-old", state="archived", person="elder")
     box.record("org-b", owned=("projects/org-b-home",), person="helper")
     spec = box.tmp / "spec.json"

@@ -5,7 +5,7 @@
 # SOURCED, never executed. No shebang: this file defines constants and functions.
 #
 # Sourced by:
-#   core/hooks/block-gh-path-leak.sh       — fields "body"
+#   core/hooks/block-gh-path-leak.sh       — fields "body,title"
 #   core/hooks/block-scope-segregation.sh  — fields "body,title"
 # Each guard calls hosted_body_canary, then the extractor exactly once, as a plain statement:
 # never as a condition, never with `|| …`, never inside a command substitution.
@@ -22,13 +22,17 @@
 #     HB_SOURCES  one row per source, in HB_TEXT order: <kind>\t<lines>, kind from the closed set
 #                 title · inline · operand-file · heredoc · input · nested, and <lines> the number
 #                 of HB_TEXT lines that source contributed. A guard that scopes anything per source
-#                 (an override marker) walks HB_TEXT with these counts.
+#                 (an override marker) walks HB_TEXT with these counts. title is a title, typed or
+#                 read from a file. inline and operand-file are a body. input is a --input payload,
+#                 whose title and body are one source. heredoc is any here-document in the command.
+#                 nested is quoted program text.
 #     HB_UNREAD   one row per operand the reader could not read: <reason>\t<operand-as-written>,
 #                 reason from the closed set unresolved · absent · unreadable · stdin · oversize ·
 #                 written-in-command
-#     HB_FORMS    diagnostic tags, one per line
-#   No gh invocation, or one with no body operand, gives ok with empty text: each guard keeps its
-#   own empty-content verdict.
+#     HB_FORMS    diagnostic tags, one per line. title-unread: at least one operand the reader could
+#                 not read is a title. input-unread: at least one is a --input payload.
+#   No gh invocation, or one with no body or title operand, gives ok with empty text: each guard
+#   keeps its own empty-content verdict.
 #
 #   hosted_body_canary JQ
 #     Runs the extractor on the fixed command  gh issue comment 1 --body 'hb-canary-7f3a'  and
@@ -78,11 +82,13 @@
 #   at any depth; anything else is scanned raw and sets not-evaluated (tag input-not-json).
 #   The body of $( … ) or a backtick pair is read with these semantics, recursively. A quoted word
 #   that itself holds a gh family invocation (bash -c '…', eval "…", echo "…") is read scan-only:
-#   its readable bodies are scanned, its unread operands are tagged nested-unread and never
-#   reported, because a program string and prose about a command cannot be told apart.
+#   its readable titles and bodies are scanned, its unread operands are tagged nested-unread and
+#   never reported, because a program string and prose about a command cannot be told apart.
 #
-# NOT REACHED: gh project item-* in the path-leak guard (its gate does not admit the family; the
-# scope guard reads it); a nested operand the reader cannot read (tagged nested-unread, never
+# NOT REACHED: a gh command that isn't in the families above, or that the guard's own gate does not
+# admit (the path-leak guard's gate admits no gh project command); some ways of writing a flag and
+# its text, because gh takes more of them than this reader follows, and text written in one of those
+# can go unread without a report; a nested operand the reader cannot read (tagged nested-unread, never
 # reported); nesting deeper than 3; gh run inside a script the command runs.
 #
 # ONE OF THREE LEXICAL MODELS. This reader is the hooks' third lexical model, beside
@@ -630,7 +636,7 @@ function op_stdin(kind, form, raw,    k) {
   if (CMD_HD > 0) { if (kind == "input") HD_INPUT[CMDSEQ] = 1; emit_form("stdin-heredoc"); return }
   for (k = 1; k <= NRD; k++) if (RD_op[k] == "<<<") {
     if (!rplain(k)) { emit_unread("stdin", form, raw); return }
-    emit_text((kind == "input") ? "input" : "inline", "herestring", RD_v[k]); return
+    emit_text((kind == "input" || kind == "title") ? kind : "inline", "herestring", RD_v[k]); return
   }
   for (k = 1; k <= NRD; k++) if (RD_op[k] == "<") {
     if (!rplain(k)) { emit_unread("unresolved", form, raw); return }
@@ -651,7 +657,7 @@ function op_file(k, off, kind, form,    v) {
 }
 function op_inline(k, off, kind, form,    v, i) {
   if (k > NW) return
-  for (i = 1; i <= CW_catn[k]; i++) op_path(CW_cat[k, i], "operand-file", "cat-subst", CW_raw[k])
+  for (i = 1; i <= CW_catn[k]; i++) op_path(CW_cat[k, i], (kind == "title") ? kind : "operand-file", (kind == "title") ? kind : "cat-subst", CW_raw[k])
   v = substr(CW_v[k], off)
   if (CW_u[k]) { if (nonblank(v)) emit_text(kind, form, v); emit_unread("unresolved", form, CW_raw[k]); return }
   if (CW_r[k]) { if (v != "") emit_text(kind, form, v); return }
@@ -666,7 +672,7 @@ function api_field(k, off, typed,    s, eq, key, vo) {
   key = substr(s, 1, eq - 1)
   if (!(key == "body" || (key == "title" && WANT_TITLE))) return
   vo = off + eq
-  if (typed && substr(CW_v[k], vo, 1) == "@") { op_file(k, vo + 1, "operand-file", "field-file"); return }
+  if (typed && substr(CW_v[k], vo, 1) == "@") { op_file(k, vo + 1, (key == "title") ? key : "operand-file", (key == "title") ? key : "field-file"); return }
   if (key == "title") op_inline(k, vo, "title", "title"); else op_inline(k, vo, "inline", "field-body")
 }
 function pre(v, p) { return (substr(v, 1, length(p)) == p) }
@@ -814,6 +820,7 @@ _hb_miss() {
   if [ "${1-}" = nested ]; then
     _hb_form nested-unread
   else
+    case "${1-}" in title|input) _hb_form "${1-}-unread" ;; esac
     _hb_unread "${2-}" "${3-}"
   fi
   return 0
@@ -886,6 +893,8 @@ _hb_file() {
   _hb_c="$(< "$_hb_p")" || { _hb_miss "$_hb_k" unreadable "$_hb_raw"; return 0; }
   if [ "$_hb_k" = input ] || [ "$_hb_k" = nested ]; then
     _hb_input "$_hb_k" "$_hb_c"
+  elif [ "$_hb_k" = title ]; then
+    _hb_add title "$_hb_c"
   else
     _hb_add operand-file "$_hb_c"
   fi
@@ -995,6 +1004,7 @@ _hb_records() {
         _hb_file "$_HB_F2" "$_HB_F3" "$_HB_F4" "$_hb_body" "$_HB_F5"
         ;;
       U)
+        case "$_HB_F3" in title|input) _hb_form "${_HB_F3}-unread" ;; esac
         _hb_unread "$_HB_F2" "${_HB_F4}${_HB_F5:+$_HB_TAB}${_HB_F5}"
         ;;
       R)
