@@ -463,6 +463,9 @@ OWN_ERR="$(/bin/cat "${OWN}/hook-errors.log" 2>/dev/null)"
 if /usr/bin/grep -qE 'INPUT-NOT-EVALUATED: the title operand could not be read \(unresolved\)' <<< "$OWN_ERR" && ! /usr/bin/grep -q 'realuser' <<< "$OWN_ERR"; then
   /usr/bin/printf 'PASS: [title:alone] 9 → beside a match, the error log does the same\n'; PASS=$((PASS+1))
 else /usr/bin/printf 'FAIL: [title:alone] 9 → beside a match, the error log does the same\n  log: %s\n' "$OWN_ERR"; FAIL=$((FAIL+1)); fi
+own_case "$OWN" "[title:alone] 10 → beside a match in the body, an unread title is named and not quoted" \
+  "gh issue create --title \"\${NAME:-realuser}\" --body \"${LEAKLINE}\"" 2 "Where: body, line 1\\." \
+  "The report above is not the whole result: the title operand could not be read" "!realuser"
 
 # The refusal's own row, in the block log.
 ROWS="${WORK}/rows"; own_hooks "$ROWS"
