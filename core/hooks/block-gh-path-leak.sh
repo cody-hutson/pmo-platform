@@ -29,7 +29,8 @@
 # memory), `shape` (one fixed word for the kind of path, `-` for a memory reference), `place`
 # and a one-way digest of the first 80 characters, never the text; each notice of a match names
 # the place and its own class's escape. A match doesn't hide an operand that could not be read: a
-# second notice names it.
+# second notice names its field and the reason and does not quote it, because the text that matched
+# can stand in it. When nothing matched, the one notice quotes the operand as it was written.
 #
 # NOT REACHED: a gh form that isn't in the table of core/standards/gh-api-convention.md
 # § 2.2; a nested operand the reader cannot read (tagged nested-unread, never reported);
@@ -439,7 +440,10 @@ if [ "$HB_STATUS" != ok ] || [ -n "$HB_UNREAD" ] || [ "$SCAN_NE" -ne 0 ]; then
         if [ "$HB_UNREAD" = "$_first" ]; then _field="title"; else _field="title or body"; fi ;;
       *) _field="body" ;;
     esac
-    _ne_what="the ${_field} operand '${_op:0:120}' could not be read (${_first%%$'\t'*})"
+    # Beside a match the operand is not quoted: the text that matched can stand in it.
+    _quote=" '${_op:0:120}'"
+    if [ -n "${T_CLASS}${B_CLASS}" ]; then _quote=""; fi
+    _ne_what="the ${_field} operand${_quote} could not be read (${_first%%$'\t'*})"
   elif [ "$_canary_ok" -ne 1 ]; then
     _ne_what="the hosted-body reader failed its canary, so nothing it reports can be trusted"
   elif [ "$SCAN_NE" -ne 0 ]; then

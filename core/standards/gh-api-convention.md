@@ -172,7 +172,8 @@ the text a gh command posts, through one shared reader,
   and for a reference to the operator's local auto-memory store. Both classes
   report one rule ID. Each notice of a match and its log row name the class and the
   place, and neither repeats the text. A notice about an operand that can't be read
-  quotes the operand as it was written.
+  names the field and the reason. It quotes the operand as it was written, unless
+  the same call also has a match.
 - The **scope-segregation guard** scans a posted title and body bound for a
   mapped public destination for private markers.
 

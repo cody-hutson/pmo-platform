@@ -428,7 +428,7 @@ title_case "[title:place] 4 → a here-document is named as one" \
 title_case "[title:alone] 1 → a body without a title is not unread" \
   "gh issue comment 1 --body x" 0 quiet
 title_case "[title:alone] 2 → an unread title is not a clean result" \
-  "gh issue create --title \"\$X\"" 2 "${NE_BLOCK}.*the title operand"
+  "gh issue create --title \"\$X\"" 2 "${NE_BLOCK}.*the title operand '\"\\\$X\"' could not be read"
 title_case "[title:alone] 4 → a clean title does not excuse an unread body" \
   "gh issue create --title \"${TC}\" --body \"\$X\"" 2 "${NE_BLOCK}.*the body operand"
 title_case "[title:alone] 5 → a hit does not hide an unread operand" \
@@ -436,6 +436,40 @@ title_case "[title:alone] 5 → a hit does not hide an unread operand" \
   "The report above is not the whole result.*the body operand" "!BLOCKED (fail-closed)"
 title_case "[title:alone] 6 → a marker in the body does not excuse the title" \
   "gh issue create --title \"${MEMLINE}\" --body-file ${WORK}/mem_over.md" 2 "operator auto-memory entry reference.*Where: title\\."
+
+# own_hooks <dir>: the guard in a folder of its own, in enforce, for an arm that reads or breaks a
+# log. The log files beside the guard stay as they are.
+own_hooks() {
+  /bin/mkdir -p "$1/lib"
+  /bin/cp "$HOOK" "${HOOK_DIR}/../deploy/tools/path-leak-patterns.sh" "$1/"
+  /bin/cp "${HOOK_DIR}"/lib/* "$1/lib/"
+  /usr/bin/printf 'enforce' > "$1/.gh-path-leak-mode"
+}
+# own_case <dir> <title_case arguments>: title_case with the guard in <dir>, whose block log gives
+# the rows. The copy stands outside the workspace, so the root is widened, as test-runner.sh does.
+own_case() {
+  local HOOK="$1/block-gh-path-leak.sh" WARN_LOG="$1/block-log.jsonl"
+  shift
+  PMO_SCOPE_GUARD_ROOT=/ title_case "$@"
+}
+OWN="${WORK}/own"; own_hooks "$OWN"
+own_case "$OWN" "[title:alone] 8 → beside a match, the notice names the unread operand and does not quote it" \
+  "gh issue create --title \"${TP} \$(date)\" --body x" 2 "Where: title\\." \
+  "The report above is not the whole result: the title operand could not be read \\(unresolved\\)" "!realuser"
+OWN_ERR="$(/bin/cat "${OWN}/hook-errors.log" 2>/dev/null)"
+if /usr/bin/grep -qE 'INPUT-NOT-EVALUATED: the title operand could not be read \(unresolved\)' <<< "$OWN_ERR" && ! /usr/bin/grep -q 'realuser' <<< "$OWN_ERR"; then
+  /usr/bin/printf 'PASS: [title:alone] 9 → beside a match, the error log does the same\n'; PASS=$((PASS+1))
+else /usr/bin/printf 'FAIL: [title:alone] 9 → beside a match, the error log does the same\n  log: %s\n' "$OWN_ERR"; FAIL=$((FAIL+1)); fi
+
+# The refusal's own row, in the block log.
+ROWS="${WORK}/rows"; own_hooks "$ROWS"
+own_case "$ROWS" "[title:row] 1 → a refusal writes one row: class, shape, place, digest, never the text" \
+  "gh issue create --title \"${TP}\" --body x" 2 "Where: title\\." rows=1 \
+  'row:.[0] | .rule == "BLOCK-GH-PATH-001" and .class == "path" and .shape == "home-path" and .place == "title" and .evidence_digest == $digest' "!realuser"
+# A folder stands where the block log would be, so the row can't be written.
+NOLOG="${WORK}/nolog"; own_hooks "$NOLOG"; /bin/mkdir "${NOLOG}/block-log.jsonl"
+own_case "$NOLOG" "[title:row] 2 → a row that can't be written does not change the refusal" \
+  "gh issue create --title \"${TP}\" --body x" 2 "BLOCK-GH-PATH-001\\] BLOCKED: .*Where: title\\."
 
 set_mode off
 title_case "[title:alone] 7 → off: no report and no row" \
