@@ -241,7 +241,7 @@ Verdict + 1-paragraph narrative recorded in release plan Verification Evidence s
 
 *A13 cutover: The Stage 13 ratification beat applies to releases entering Stage 13 Close strictly after this change's introducing-release merge SHA recorded in the release log; the introducing release itself is exempt (reflexive-pipeline-loop discipline — it cannot fire its own new gate).*
 
-**Phase A13.5 — Organization review (the operator reviews; the spoke hands it over):** At every close, before Phase A14, the Stage 13 spoke hands the operator the review in [`docs/organizations.md`](../../../docs/organizations.md) § Reviewing what they found. It then writes the **organization-review-record**: an `#### Organization review record` heading and one fenced block in the release plan's `## Verification Evidence`, holding this line and nothing else:
+**Phase A13.5 — Organization review (the operator reviews; the spoke hands it over):** At every close, before Phase A14, the Stage 13 spoke hands the operator the review in [`docs/organizations.md`](../../../docs/organizations.md) § Reviewing what they found: it names the review, with the link, in its return and in the close-out report. It then writes the **organization-review-record**: an `#### Organization review record` heading and one fenced block in the release plan's `## Verification Evidence`, holding this line and nothing else:
 
 `organization review: handed to the operator; its result, whatever it is, is kept outside this repository`
 
