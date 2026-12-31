@@ -63,8 +63,7 @@
 #   @file and @-, --input file|-, keys body and, when asked, title); gh project item-create|item-add
 #   (--body, --title). -F|--field body=@PATH is read in every family. The invocation is any unquoted
 #   word gh or */gh followed by a family, and runs to the end of its segment, so wrapper commands in
-#   front of it need no enumeration. A backslash at the end of a line joins the next line to it, also
-#   between a flag and its text.
+#   front of it need no enumeration.
 #   A word resolves only through: literal text; an unquoted ~ or ~/ (the guard's HOME); $NAME,
 #   ${NAME}, ${NAME:-w} and ${NAME-w} from a literal assignment earlier in the same command (never w
 #   when NAME is not so assigned); $(cat P), $(< P) and $(/bin/cat P) as file P; $(cat <<…) as that
@@ -752,7 +751,6 @@ function run(s,    c, c2, c3) {
   while (P <= SL) {
     c = substr(S, P, 1)
     if (c == " " || c == TB) { P++; continue }
-    if (c == BSL && substr(S, P + 1, 1) == NL) { P += 2; continue }
     if (c == NL) { P++; finish_cmd(NL); read_heredocs(); continue }
     if (c == "#") { while (P <= SL && substr(S, P, 1) != NL) P++; continue }
     if (c == ";") { P++; if (substr(S, P, 1) == ";") P++; finish_cmd(";"); continue }

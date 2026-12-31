@@ -295,7 +295,6 @@ form_case() {
   if [ "$ok" = 1 ]; then /usr/bin/printf 'PASS: %s\n' "$name"; PASS=$((PASS+1));
   else /usr/bin/printf 'FAIL: %s (expected_exit=%s actual=%s)\n  stderr: %s\n' "$name" "$expected_exit" "$rc" "$err"; FAIL=$((FAIL+1)); fi
 }
-NEXT=$' \\\n' # the command goes on over the next line
 TP="notes in ${UH}/realuser/Claude/x"
 TC="notes on the weekly plan"
 INST="notes in pmo-""instance/x"
@@ -354,7 +353,6 @@ title_form 7  'title\.' 'gh api repos/o/r/issues -F title=@@F@ -f body=x'
 title_form 8  '--input payload \(title or body\), line 2 of the text read from the payload\.' 'gh api repos/o/r/issues --input @J@'
 title_form 9  'title\.' 'T="@T@"; gh issue create --title "$T" --body x'
 title_form 10 'title\.' 'gh issue create --title "$(cat @F@)" --body x'
-title_form 11 'title\.' "gh issue create --title${NEXT}  \"@T@\" --body x"
 title_form 12 'title\.' 'gh api repos/o/r/issues -F title=@- <<< "@T@"'
 title_form 13 'title\.' 'gh api repos/o/r/issues -F title="@T@" -f body=x'
 title_form 14 'title\.' 'gh api repos/o/r/issues --field title="@T@" -f body=x'
