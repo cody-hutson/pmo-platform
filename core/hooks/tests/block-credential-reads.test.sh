@@ -199,6 +199,9 @@ done <<'ARMS'
 [held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/proj/terraform.tfstate
 [held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/proj/terraform.tfstate.backup
 [held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/proj/client.ovpn
+[held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/.config/gcloud/active_config
+[held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/docs/.pgpass
+[held-form-2]|BLOCK-CREDENTIAL-READ-006|[OPERATOR_HOMEDIR_PATH]/proj.example/.pgpass
 [harmless-form-2]|-|[OPERATOR_HOMEDIR_PATH]/proj/.env.production.local.example
 [harmless-form-2]|-|[OPERATOR_HOMEDIR_PATH]/proj/.envrc.example
 [harmless-form-2]|-|[OPERATOR_HOMEDIR_PATH]/docs/env.keys.md
@@ -253,6 +256,7 @@ done <<'ARMS'
 [harmless-form-2]|-|[OPERATOR_HOMEDIR_PATH]/proj/terraform.tfvars.example
 [harmless-form-2]|-|[OPERATOR_HOMEDIR_PATH]/docs/tfstate.md
 [harmless-form-2]|-|[OPERATOR_HOMEDIR_PATH]/proj/client.ovpn.example
+[harmless-form-2]|-|[OPERATOR_HOMEDIR_PATH]/proj/.git/config
 ARMS
 
 # Letters that the disk reads as plain ones. They are written as codes, so that an editor can't
@@ -272,6 +276,8 @@ test_case "[held-form-1] is refused: long s and t in one letter" \
   "$(read_payload $'[OPERATOR_HOMEDIR_PATH]/my.key\357\254\205ore')" 2 "BLOCK-CREDENTIAL-READ-006"
 test_case "[held-form-1] is refused: st in one letter" \
   "$(read_payload $'[OPERATOR_HOMEDIR_PATH]/my.key\357\254\206ore')" 2 "BLOCK-CREDENTIAL-READ-006"
+test_case "[held-form-1] is refused: long s twice" \
+  "$(read_payload $'[OPERATOR_HOMEDIR_PATH]/.\305\277\305\277h/config')" 2 "BLOCK-CREDENTIAL-READ-001"
 test_case "[harmless-form-1] passes: a sharp s in a word" \
   "$(read_payload $'[OPERATOR_HOMEDIR_PATH]/notes/Stra\303\237e.md')" 0
 
@@ -282,6 +288,23 @@ test_case "[harmless-form-2] passes: the project file" \
   "$(read_payload '[OPERATOR_HOMEDIR_PATH]/proj/.npmrc')" 0 "" "HOME=[OPERATOR_HOMEDIR_PATH]"
 test_case "[held-form-2] is refused: a session with no HOME" \
   "$(read_payload '[OPERATOR_HOMEDIR_PATH]/.pypirc')" 2 "BLOCK-CREDENTIAL-READ-006" "-uHOME" "no-config"
+test_case "[held-form-2] is refused: an empty HOME" \
+  "$(read_payload '[OPERATOR_HOMEDIR_PATH]/.pypirc')" 2 "BLOCK-CREDENTIAL-READ-006" "HOME="
+
+# The same home folder, spelled another way in HOME
+test_case "[held-form-2] is refused: the home file, HOME ends in a slash" \
+  "$(read_payload '[OPERATOR_HOMEDIR_PATH]/.npmrc')" 2 "BLOCK-CREDENTIAL-READ-006" "HOME=[OPERATOR_HOMEDIR_PATH]/"
+test_case "[held-form-2] is refused: the home file, HOME ends in two slashes" \
+  "$(read_payload '[OPERATOR_HOMEDIR_PATH]/.npmrc')" 2 "BLOCK-CREDENTIAL-READ-006" "HOME=[OPERATOR_HOMEDIR_PATH]//"
+test_case "[held-form-2] is refused: the home file, HOME is the root" \
+  "$(read_payload '/.npmrc')" 2 "BLOCK-CREDENTIAL-READ-006" "HOME=/"
+test_case "[held-form-2] is refused: the home file, a sharp s twice in HOME" \
+  "$(read_payload $'[OPERATOR_HOMEDIR_PATH]/Schlo\303\237stra\303\237e/.npmrc')" 2 "BLOCK-CREDENTIAL-READ-006" \
+  $'HOME=[OPERATOR_HOMEDIR_PATH]/Schlo\303\237stra\303\237e'
+test_case "[harmless-form-2] passes: the project file, HOME ends in a slash" \
+  "$(read_payload '[OPERATOR_HOMEDIR_PATH]/proj/.npmrc')" 0 "" "HOME=[OPERATOR_HOMEDIR_PATH]/"
+test_case "[harmless-form-2] passes: the project file, HOME is the root" \
+  "$(read_payload '/proj/.npmrc')" 0 "" "HOME=/"
 
 # ----- Fail-CLOSED on missing jq (GHSA-9cjm-v22x-4x33 regression) -----
 # jq resolution now lives in lib/dep-resolve.sh, so simulate a jq-less host by
@@ -318,7 +341,7 @@ fi
 
 # ----- Every arm ran -----
 # A lost arm and a passing arm look the same in a failure count, so the total is checked too.
-readonly EXPECTED_ARMS=150
+readonly EXPECTED_ARMS=162
 if [ $((PASS + FAIL)) -ne "$EXPECTED_ARMS" ]; then
   /usr/bin/printf 'FAIL: %d arms ran, %d expected\n' $((PASS + FAIL)) "$EXPECTED_ARMS"; FAIL=$((FAIL + 1))
 fi

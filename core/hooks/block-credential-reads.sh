@@ -200,10 +200,14 @@ esac
 # plain ones. The allow block above stays exact, so nothing new is let through. The list holds
 # the letters a rule below can contain: when a rule first contains "ff" or "fl", add that letter.
 # The loop comes before the switch, because later bash versions apply the switch to it too.
+# HOME is read the same way and loses its last slashes, because rule 006 compares the path with it.
+HOME_DIR="${HOME:-/nonexistent}"
 for _pair in $'\305\277 s' $'\342\204\252 k' $'\303\237 ss' $'\341\272\236 ss' \
              $'\357\254\201 fi' $'\357\254\205 st' $'\357\254\206 st'; do
   FILE_PATH="${FILE_PATH//${_pair% *}/${_pair#* }}"
+  HOME_DIR="${HOME_DIR//${_pair% *}/${_pair#* }}"
 done
+while [[ "$HOME_DIR" == */ ]]; do HOME_DIR="${HOME_DIR%/}"; done
 shopt -s nocasematch
 
 # --- DENY RULES ---
@@ -265,7 +269,7 @@ case "$FILE_PATH" in
       "Read of cryptographic key file denied: $FILE_PATH" \
       "set CLAUDE_HOOK_BYPASS=1 if this is a non-sensitive cert/key"
     ;;
-  "${HOME:-/nonexistent}"/.npmrc|*/.pypirc|*/.netrc|*/_netrc|*/.git-credentials|*/.pgpass|*/.my.cnf|*/.htpasswd|*/.docker/config.json|*/.kube/config|*/kubeconfig|*/.config/gcloud/*|*/.azure/msal_token_cache.*|*/.azure/service_principal_entries.*|*/.azure/accessTokens.json|*/.gnupg/*)
+  "$HOME_DIR"/.npmrc|*/.pypirc|*/.netrc|*/_netrc|*/.git-credentials|*/.pgpass|*/.my.cnf|*/.htpasswd|*/.docker/config.json|*/.kube/config|*/kubeconfig|*/.config/gcloud/*|*/.azure/msal_token_cache.*|*/.azure/service_principal_entries.*|*/.azure/accessTokens.json|*/.gnupg/*)
     block "BLOCK-CREDENTIAL-READ-006" \
       "Read of a tool's stored login denied: $FILE_PATH" \
       "set CLAUDE_HOOK_BYPASS=1 only if the read is truly required"
