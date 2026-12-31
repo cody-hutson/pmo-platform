@@ -1181,6 +1181,7 @@ gh issue edit 5 @PUB@ --add-label x}y
 gh issue edit 5 @PUB@ --add-label x~y
 gh issue edit 5 @PUB@ --add-label ~
 CHARS
+post whole-7 11 'echo a;\@N@@C@'
 
 post whole-8 1  'gh issue edit 5 @PUB@ --milestone "$(echo @Q@a@Q@)"'
 post whole-8 2  'gh issue edit 5 @PUB@ --milestone "$( (echo a) )"'
