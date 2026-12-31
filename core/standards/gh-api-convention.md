@@ -177,8 +177,9 @@ the text a gh command posts, through one shared reader,
 - The **scope-segregation guard** scans a posted title and body bound for a
   mapped public destination for private markers.
 
-Both read the forms in the table below, and neither reads the command string
-itself, so an operand path is never taken for content. An operand the reader
+Both read the forms in the table below, each on the gh commands that its own gate
+admits, and neither reads the command string itself, so an operand path is never
+taken for content. An operand the reader
 cannot read is not a clean result. The path-leak guard reports it as not
 evaluated; the scope-segregation guard fails it closed as an incomplete
 extraction, after scanning whatever it could read. Both verdicts are
@@ -197,7 +198,7 @@ are named in the table's last row.
 | Command substitution | `--body "$(cat P)"`, `--title "$(cat P)"`, `$(< P)`, `$(/bin/cat P)`; the body of `$( … )` or a backtick pair | Read with the same grammar, to a depth of 3 | Yes | Yes | `unresolved` for any other substitution |
 | Program string | `bash -c '…'`, `eval "…"`, `echo "…"` holding a gh invocation | Scan-only: its readable titles and bodies are scanned | Yes | Yes | Tagged `nested-unread`, never reported |
 | Project item | `gh project item-create` / `item-add` with `--body`, `--title` | As inline | No (its gate does not admit the family) | Yes | As inline |
-| **Not reached** | `gh project item-*` in the path-leak guard; a nested operand the reader cannot read; nesting deeper than 3; gh run inside a script the command runs | — | — | — | — |
+| **Not reached** | A gh command that the guard's own gate does not admit, every `gh project` command in the path-leak guard among them; a nested operand the reader cannot read; nesting deeper than 3; gh run inside a script the command runs | — | — | — | — |
 
 **Their limits are their own, and they are stated where they live:** they fire
 only on the agent's own tool calls, never on a hand-typed command or a web-UI

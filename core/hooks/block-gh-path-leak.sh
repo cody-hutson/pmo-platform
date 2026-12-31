@@ -1,6 +1,6 @@
 #!/bin/bash
 # block-gh-path-leak.sh — PreToolUse hook: catch operator-local path leaks in
-# gh issue/PR bodies before they post to a PUBLIC repo (#1137).
+# gh issue/PR titles and bodies before they post to a PUBLIC repo (#1137).
 # hook-owner: core/rules/git-workflow.md
 #
 # Extends the path-portability guard (#529) to the gh-issue-ops surface. The #529
@@ -10,9 +10,10 @@
 #
 # Consumes the SHARED primitive core/deploy/tools/path-leak-patterns.sh
 # (PATH_LEAK_RE_* + path_leak_scan_line) — patterns + exempt predicate are shared;
-# the gh-body corpus + the body-extraction below are this hook's per-surface job.
+# the gh-text corpus + the extraction below are this hook's per-surface job.
 #
-# WHAT IT READS (#8332): the text the command posts, through the shared reader
+# WHAT IT READS (#8332): the title and body that a gh issue or pull-request create, edit or
+# comment posts, or a gh api call to issues or pulls, through the shared reader
 # lib/hosted-body.sh — inline titles and bodies, the files that hold them (quoted, variable
 # or bare), a `gh api --input` JSON payload, a here-document fed to the gh invocation, and
 # the body of a $( … ) — never the command string itself, so an operand PATH is not
@@ -31,10 +32,9 @@
 # second notice names its field and the reason and does not quote it, because the text that matched
 # can stand in it. When nothing matched, the one notice quotes the operand as it was written.
 #
-# NOT REACHED: gh project item-* (the gh-write gate below does not admit the family; the
-# scope-segregation guard reads it); a nested operand the reader cannot read (tagged
-# nested-unread, never reported); nesting deeper than 3; gh run inside a script the
-# command runs.
+# NOT REACHED: a gh command that the gh-write gate below does not admit, every gh project
+# command among them; a nested operand the reader cannot read (tagged nested-unread, never
+# reported); nesting deeper than 3; gh run inside a script the command runs.
 #
 # HONEST coverage limit: a PreToolUse hook fires only on Claude's OWN gh tool calls.
 # It does NOT cover operator-typed gh in a separate shell or GitHub web-UI edits —
@@ -211,7 +211,7 @@ COMMAND="$("$PRINTF" '%s' "$INPUT" | "$JQ" -r '.tool_input.command // empty')"
 [ -z "$COMMAND" ] && exit 0
 
 # Only act on gh issue/PR WRITES (create / edit / comment) or gh api writes to
-# issues/pulls. Reads (view/list) carry no authored body → skip.
+# issues/pulls. Reads (view/list) carry no authored text → skip.
 #
 # FED BY HERE-STRING, NEVER BY A PIPE (GHSA-xxjm-mhfm-xq5v). Piped into `grep -q`, a write
 # command longer than the pipe's capacity (64 KiB) killed its writer with SIGPIPE, `pipefail`
@@ -235,7 +235,7 @@ fi
 [ "$_gate_rc" = 0 ] || exit 0
 
 # --- SHARED PRIMITIVE gate (mode-gated posture — GHSA-g9g6-28c9-vrx5). We are now
-# committed to scanning a gh issue/PR body, which REQUIRES the co-shipped primitive's API
+# committed to scanning gh issue/PR text, which REQUIRES the co-shipped primitive's API
 # (path_leak_scan_line). Missing, syntactically broken (bash -n), OR present-but-empty/
 # truncated (sources cleanly yet defines nothing) all mean the scan cannot run — treat
 # exactly like a missing jq (GHSA-9cjm posture): enforce fails CLOSED (deny the gh write),

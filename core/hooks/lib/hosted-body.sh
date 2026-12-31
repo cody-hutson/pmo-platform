@@ -63,7 +63,9 @@
 #   @file and @-, --input file|-, keys body and, when asked, title); gh project item-create|item-add
 #   (--body, --title). -F|--field body=@PATH is read in every family. The invocation is any unquoted
 #   word gh or */gh followed by a family, and runs to the end of its segment, so wrapper commands in
-#   front of it need no enumeration.
+#   front of it need no enumeration. A backslash at the end of a line joins the next line to it, also
+#   between a flag and its text. On an issue or pull request, one-letter flags written together are
+#   read one by one, so -dt TITLE is -d and -t TITLE.
 #   A word resolves only through: literal text; an unquoted ~ or ~/ (the guard's HOME); $NAME,
 #   ${NAME}, ${NAME:-w} and ${NAME-w} from a literal assignment earlier in the same command (never w
 #   when NAME is not so assigned); $(cat P), $(< P) and $(/bin/cat P) as file P; $(cat <<…) as that
@@ -85,9 +87,10 @@
 #   its readable titles and bodies are scanned, its unread operands are tagged nested-unread and
 #   never reported, because a program string and prose about a command cannot be told apart.
 #
-# NOT REACHED: gh project item-* in the path-leak guard (its gate does not admit the family; the
-# scope guard reads it); a nested operand the reader cannot read (tagged nested-unread, never
-# reported); nesting deeper than 3; gh run inside a script the command runs.
+# NOT REACHED: a gh command that isn't in the families above, or that the guard's own gate does not
+# admit (the path-leak guard's gate admits no gh project command); a nested operand the reader cannot
+# read (tagged nested-unread, never reported); nesting deeper than 3; gh run inside a script the
+# command runs.
 #
 # ONE OF THREE LEXICAL MODELS. This reader is the hooks' third lexical model, beside
 # command-position.awk (ADR-187) and block-destructive.sh's script_word_scan and
@@ -675,9 +678,11 @@ function api_field(k, off, typed,    s, eq, key, vo) {
 }
 function pre(v, p) { return (substr(v, 1, length(p)) == p) }
 function short_attached(v, f) { return (substr(v, 1, 2) == f && length(v) > 2) }
+# unbundle: -dt TEXT is -d and -t TEXT. SET lists the one-letter flags that take no value.
+function unbundle(j, set) { while (CW_v[j] ~ /^-[a-z][A-Za-z]/ && index(set, substr(CW_v[j], 2, 1))) CW_v[j] = "-" substr(CW_v[j], 3) }
 function parse_issue(j,    v) {
   for (; j <= NW; j++) {
-    v = CW_v[j]
+    unbundle(j, "defw"); v = CW_v[j]
     if (v == "--" && !CW_q[j]) break
     if (v == "-b" || v == "--body") { op_inline(j + 1, 1, "inline", "body"); j++; continue }
     if (pre(v, "--body=")) { op_inline(j, 8, "inline", "body"); continue }
@@ -749,6 +754,7 @@ function run(s,    c, c2, c3) {
   while (P <= SL) {
     c = substr(S, P, 1)
     if (c == " " || c == TB) { P++; continue }
+    if (c == BSL && substr(S, P + 1, 1) == NL) { P += 2; continue }
     if (c == NL) { P++; finish_cmd(NL); read_heredocs(); continue }
     if (c == "#") { while (P <= SL && substr(S, P, 1) != NL) P++; continue }
     if (c == ";") { P++; if (substr(S, P, 1) == ";") P++; finish_cmd(";"); continue }
