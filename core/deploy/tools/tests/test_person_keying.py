@@ -729,9 +729,13 @@ def fm4_one_org_unchanged(tmp: Path) -> list:
     expect(p, one[0] == 0 and json.loads(one[1]).get("rung") == "inert", f"one organization: {one[:2]}")
     expect(p, "With zero or one organization this item does not apply, and item 4 governs."
            in " ".join(step2b_item(5).split()), "item 5 does not say it is inert at one organization")
-    expect(p, says(keying(), "With one organization, only step 4 applies: run it after you add a Person page or "
-                             "change a name on one. With no organization, nothing here applies."),
+    expect(p, says(keying(), "With one organization, only step 4 applies: run it after you add a Person page, or "
+                             "change a name, an alias or an owner key on one. With no organization, nothing "
+                             "here applies."),
            "the keying section does not say what applies at one organization")
+    expect(p, says(queue_text(), "With one organization, step 4 of that section still applies: its last paragraph "
+                                 "says when."),
+           "the queue does not point to what applies at one organization")
     return p
 
 
