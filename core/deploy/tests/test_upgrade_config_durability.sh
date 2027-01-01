@@ -130,6 +130,8 @@ SKIP=0
 SBX=""
 R8_HOME=""
 R8_BEFORE=""
+R8_SESSIONS=""
+R8_BASE_BEFORE=""
 R8_NOTE=""
 
 cleanup() {
@@ -249,12 +251,57 @@ r8_drift_paths() {
            END { if (n > 5) out = out ", +" (n - 5) " more"; print out }'
 }
 
+# r8_sessions <home> — the application sessions a deploy can reach for that home, one
+# "<which base>|<skills folder>" a line. Two bases count: the one the home's own default
+# config names, and the application's default place where that is another folder, because a
+# new sandbox config names the default place whatever the account's own config says. Never
+# the run's own config: an intended write into a sandbox base would then read as a live one.
+r8_sessions() {
+  local cfg="$1/.config/pmo-platform/operator.toml" named="" which base session
+  local app="$1/Library/Application Support/Claude/local-agent-mode-sessions"
+  if [ -r "${cfg}" ]; then
+    named=$(awk -F'"' '/^[[:space:]]*cowork_install_path[[:space:]]*=/ { print $2; exit }' "${cfg}" 2>/dev/null)
+  fi
+  for which in "config-named" "default place"; do
+    base="${app}"
+    if [ "${which}" = "config-named" ]; then
+      if [ -z "${named}" ] || [ "${named}" -ef "${app}" ]; then continue; fi
+      base="${named}"
+    fi
+    while IFS= read -r session; do
+      printf '%s|%s\n' "${which}" "${session}"
+    done < <(find "${base}/skills-plugin" -maxdepth 3 -name skills -type d 2>/dev/null | LC_ALL=C sort)
+  done
+}
+
+# r8_base_manifest <sessions> — "<which base>: <relpath>  <hash>" for the platform's own
+# skills and packages in the sessions listed at the start, which is all a deploy writes there.
+# The rest is the application's (session data, its own skills, sessions it opens meanwhile),
+# and is left out so that the application running does not read as drift.
+r8_base_manifest() {
+  local which session src
+  local -a watched
+  while IFS='|' read -r which session; do
+    [ -n "${session}" ] || continue
+    watched=()
+    for src in "${REPO_ROOT}"/core/skills/*/ "${REPO_ROOT}"/operations/skills/*/ "${REPO_ROOT}"/release/skills/*/; do
+      src="${src%/}"
+      watched+=("${session}/${src##*/}" "${session%/*}/packages/${src##*/}.skill")
+    done
+    find "${watched[@]}" -type f -exec shasum -a 256 {} + 2>/dev/null \
+      | R8_WHICH="${which}" R8_ROOT="${session%/skills-plugin/*}" awk \
+        '{ h = $1; sub(/^[^ ]+ +/, ""); print ENVIRON["R8_WHICH"] ": " substr($0, length(ENVIRON["R8_ROOT"]) + 2) "  " h }'
+  done <<<"$1" | LC_ALL=C sort
+}
+
 # r8_capture <home> — record what the proof watches under one home, before the first
 # invocation. r8_prove <home> <note> — compare with that record and print the verdict.
 # Both take the home as an argument, so the probe-validity arms drive the very functions
 # r8_finish uses, on fixture homes and in subshells that leave this run's record alone.
 r8_capture() {
   R8_BEFORE=$(manifest_dir "$1/.claude/skills")
+  R8_SESSIONS=$(r8_sessions "$1")
+  R8_BASE_BEFORE=$(r8_base_manifest "${R8_SESSIONS}")
 }
 
 r8_prove() {
@@ -275,6 +322,23 @@ r8_prove() {
     *)
       report "R-8 live install byte-identical before/after${note}" 0 \
         "${r8_verdict#drift } manifest line(s) changed under the live .claude/skills: $(r8_drift_paths "${R8_BEFORE}" "${r8_after}")" ;;
+  esac
+  if [ -z "${R8_SESSIONS}" ]; then
+    skip_with_reason "R-8b live install base byte-identity${note}" \
+      "no install base: no folder a deploy can fall back to for this home holds an application session, so there is nothing to prove untouched"
+    return 0
+  fi
+  r8_after=$(r8_base_manifest "${R8_SESSIONS}")
+  r8_verdict=$(r8_classify "${R8_BASE_BEFORE}" "${r8_after}")
+  case "${r8_verdict}" in
+    pass\ *)
+      report "R-8b live install base byte-identical before/after (${r8_verdict#pass } platform files in the application's sessions)${note}" 1 ;;
+    empty)
+      skip_with_reason "R-8b live install base byte-identity${note}" \
+        "the application's sessions hold none of the platform's skills, so there is nothing to prove untouched (and none was written)" ;;
+    *)
+      report "R-8b live install base byte-identical before/after${note}" 0 \
+        "${r8_verdict#drift } manifest line(s) changed under the live install base: $(r8_drift_paths "${R8_BASE_BEFORE}" "${r8_after}")" ;;
   esac
 }
 
@@ -336,7 +400,7 @@ operator_organization = "Test Org"
 [paths]
 claude_workspace_root = "${SBX}/ws"
 operator_homedir_path = "${SBX}/home"
-cowork_install_path = "/tmp/test-cowork"
+cowork_install_path = "${SBX}/cowork"
 pmo_platform_repo_name = "pmo-platform"
 
 [platform]
@@ -2899,7 +2963,7 @@ ib_clean=$(
   printf 'y\n' > "${ib_clean_base}/skills-plugin/fixture-c/fixture-d/skills/pmo-qa-auditor/SKILL.md"
   r8_prove "${SBX}/ib-clean" ""
 )
-if grep -q '^  PASS: ' <<<"${ib_clean}" && ! grep -q '^  FAIL: ' <<<"${ib_clean}"; then
+if grep -q '^  PASS: R-8b ' <<<"${ib_clean}" && ! grep -q '^  FAIL: ' <<<"${ib_clean}"; then
   report "[install-base:clean] the proof stays quiet when only the application itself writes under the install base" 1
 else
   report "[install-base:clean] the proof stays quiet when only the application itself writes under the install base" 0 \

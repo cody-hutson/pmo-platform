@@ -159,11 +159,15 @@ fi
 # ── REGRESSION_MEMBERS — single source of truth for the deploy-test subset ──
 # The install/onboarding/update family. Mirrors the HARNESS_LIST / *_SKILLS
 # array-as-single-source convention. Add a member here to enroll it.
+# The first place is fixed. test_upgrade_config_durability.sh records the live install when it
+# starts and proves that nothing changed it by the time it ends. A member that runs a real
+# deploy ahead of it could write the live install first: the change would be in that record and
+# read as untouched. So it runs before every other member. It says nothing about later ones.
 REGRESSION_MEMBERS=(
+  "test_upgrade_config_durability.sh"      # NON-dry-run real-content-delta upgrade durability (#706)
   "test_sandbox_roots.sh"                  # --dry-run plumbing: CLI/env-var root precedence
   "test_install_end_to_end.sh"             # full real install + dry-run update no-op
   "test_deploy_sandbox.sh"                 # PMO_PLATFORM_DEPLOY_ROOT sandbox-safety proof
-  "test_upgrade_config_durability.sh"      # NON-dry-run real-content-delta upgrade durability (#706)
   "test_install_exit_propagation.sh"       # install.sh propagates setup-workspace.sh exit codes
   "test_detect_install_path_spaces.sh"     # cowork_install_path with internal spaces resolves
   "test_lib_composition.sh"                # bash-3.2 array-scope contract + manifest count
@@ -204,12 +208,17 @@ run_member() {
   fi
 
   local out rc
+  # A member gets none of the caller's three root variables. One that a shell keeps set would
+  # send a deploy that a member starts to that place. They stay set for the runner itself,
+  # because the event step below reads the config root.
+  local -a launch=(env -u PMO_PLATFORM_CONFIG_ROOT -u PMO_PLATFORM_WORKSPACE_ROOT
+    -u PMO_PLATFORM_DEPLOY_ROOT)
   # .py members run as standalone self-reporting scripts (python3 <path>), NOT via
   # pytest: this bash suite (and the CI runner) may not have pytest installed, and
   # the member contract above is "prints N passed, M failed; exits non-zero on FAIL".
   case "${member}" in
-    *.py)  out="$(python3 "${path}" 2>&1)"; rc=$? ;;
-    *)     out="$(bash "${path}" 2>&1)"; rc=$? ;;
+    *.py)  out="$("${launch[@]}" python3 "${path}" 2>&1)"; rc=$? ;;
+    *)     out="$("${launch[@]}" bash "${path}" 2>&1)"; rc=$? ;;
   esac
   printf '%s\n' "${out}"
 
