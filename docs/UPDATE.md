@@ -90,7 +90,7 @@ The five steps above are the procedural summary. The full effect list — includ
 | `--config-root PATH` | Root for operator config reads (operator.toml) + state writes (.last-update). Default: `~/.config/pmo-platform`; or `PMO_PLATFORM_CONFIG_ROOT` env var |
 | `--help` | Show usage |
 
-The root flags + env-var counterparts let integration tests sandbox cleanly without modifying the operator's real `$HOME` state. Precedence: CLI flag > env var > `$HOME`-based default.
+The root flags + env-var counterparts let integration tests sandbox an update without modifying the operator's real `$HOME` state. Use both roots together, as the two flags, the two variables or one of each: the whole run, the skill redeploy included, then stays inside the sandbox, and your application's own folder is left alone. One root is not enough. `--workspace-root` on its own moves the skills folder but not the Cowork copy, and `PMO_PLATFORM_WORKSPACE_ROOT` on its own doesn't move the deploy. For a sandbox leave `PMO_PLATFORM_DEPLOY_ROOT` unset: it wins over `PMO_PLATFORM_WORKSPACE_ROOT`, so the skills would go where it points. For an everyday workspace in another folder, set it to that folder as well, because `doctor.sh` looks for the skills in the folder it names. A relative path counts from the folder you run the script in. If you export `XDG_STATE_HOME`, point it into the sandbox as well. Precedence: CLI flag > env var > `$HOME`-based default.
 
 ### 3.4 Verify
 

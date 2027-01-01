@@ -75,9 +75,17 @@
 # reports SKIP with a reason, never PASS; any file appearing in it still fails.
 # A subject the caller set to anything but the account home is marked
 # [r8: caller] on R-8's line, so a fixture proof never reads as a live one.
-# update.sh's Phase 5 skill-redeploy is redirected into the sandbox because
-# --workspace-root is passed explicitly (update.sh exports
-# PMO_PLATFORM_DEPLOY_ROOT from --workspace-root, #611 R-A).
+# R-8b is the same proof for the deploy's other target, the Cowork install base. Its
+# subjects are the bases a deploy can fall back to for that home: the one the home's
+# own default config names, and the application's default place where that is another
+# folder. Never the run's own config, whose base an update is meant to write. It
+# compares the platform's own skills and packages in the sessions that exist at the
+# start, so what the application writes there by itself does not trip it, and a session
+# opened during the run is not watched.
+# The Phase 5 redeploy needs BOTH roots to stay in the sandbox, by flag or by variable.
+# update.sh takes the deploy root from the workspace root, which redirects the skills
+# folder (#611 R-A), and hands the config root to the deploy, which reads the install
+# base from that config.
 #
 # LIMITATION (AC-b2, routed to a sibling issue per the Stage 5 spec): the only
 # deployed *.md file is the operator-workspace CLAUDE.md, whose cross-refs are

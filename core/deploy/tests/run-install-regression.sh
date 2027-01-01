@@ -58,15 +58,24 @@
 #   but one. That suppresses the annotation only: the stdout and summary lines
 #   still print.
 #
-# SANDBOX (R-8, HARD): each member redirects every install/update/deploy
-# invocation into a `mktemp -d` sandbox by passing redirected roots
-# (--workspace-root, --config-root; update.sh derives PMO_PLATFORM_DEPLOY_ROOT
-# from the former). That is the PREVENTIVE half, and it is a member-authoring
-# contract, not an interlock. The DETECTIVE half is a member's own before/after
-# manifest of the live install's .claude/skills. This runner exports
+# SANDBOX (R-8, HARD): each member keeps every install/update/deploy invocation in
+# a `mktemp -d` sandbox. A deploy has two targets, so a member whose install or
+# update reaches the deploy passes BOTH roots. The workspace root redirects the
+# skills folder (update.sh and install.sh derive PMO_PLATFORM_DEPLOY_ROOT from it).
+# The config root decides the Cowork install base: both scripts hand it to the
+# deploy, which reads [paths].cowork_install_path there. Two members start the
+# deploy itself with a fixture HOME and no config root (test_deploy_sandbox.sh,
+# test_deploy_detection_honesty.sh); it then reads the fixture home's config. So
+# that no root variable the caller exported reaches a member, this runner clears all
+# three for each one. A member started by itself has no such protection. That is the
+# PREVENTIVE half, and it is a member-authoring contract. One part has a guard: a
+# deploy with both roots redirected leaves alone the application folder of the home
+# it runs under. The DETECTIVE half is a member's own before/after manifest of the
+# live install's .claude/skills and, in test_upgrade_config_durability.sh's R-8b, of
+# the install bases a deploy can fall back to for that home. This runner exports
 # PMO_REGRESSION_LIVE_HOME — the account home, unless the caller already set it.
-# A member that pins its proof to that subject (test_upgrade_config_durability.sh's
-# R-8) keeps asserting under a caller-applied HOME override; a member whose proof
+# A member that pins its proof to that subject (that suite's R-8 and R-8b) keeps
+# asserting under a caller-applied HOME override; a member whose proof
 # still derives its subject from $HOME compares an empty subject with itself
 # under such an override. This runner stays ONE self-contained file (it sources
 # nothing): the CI precision probe copies it alone into a stripped tree.

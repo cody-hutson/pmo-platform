@@ -97,6 +97,8 @@ core/process-catalog/engineering-harness/bootstrap-workspace.md  EDIT
 core/process-catalog/engineering-harness/select-deploy-targets.md  EDIT
 docs/INSTALL.md  EDIT
 docs/UPDATE.md  EDIT
+# ── generated from the two catalog pages, by its tool ──
+core/process-catalog/views/data-flow.md  EDIT
 # ── Commit 0 ──
 release/releases/plans/sandboxed-runs-write-only-inside-the-sandbox_RELEASE_PLAN.md  ADD
 ```
@@ -116,7 +118,7 @@ release/releases/plans/sandboxed-runs-write-only-inside-the-sandbox_RELEASE_PLAN
 
 **No new shell file is planned.** The new test arms extend two existing suites, so no script-allowlist row and no new CI step are needed for them.
 
-**Generated catalog output:** none expected. The last commit that only reworded pages of this catalog section, `cab4d039c`, touched no generated file. If the builder's own check says otherwise at Stage 6, the files it writes join the matrix in the same commit.
+**Generated catalog output:** one page, `core/process-catalog/views/data-flow.md`. Its tool writes it from the two catalog rows, and one count row changes. It lands in the same commit as the rows and isn't counted in the size, like the pages on which Stage 12 rewrites line citations.
 
 #### Read-only inputs
 
@@ -557,6 +559,7 @@ P0, fully serial: one card.
 | 5 | 5 | The environment form and a relative workspace root are repaired here. The design had left both for later cards; the release outcome covers them | Recorded on #10047 |
 | 6 | 5 | `docs/UPDATE.md` joins as the thirteenth file | Recorded on #10047 |
 | 7 | 5 | Five amendments from the second design review: the runner clears the root variables, a root value that starts with `-` is refused, isolated git commands in the sandbox clone, and two sets of corrected sentences | Design decision on #10047 (comment 8293415868) |
+| 8 | 6 | The generated page `core/process-catalog/views/data-flow.md` joins Commit 3 | This plan, § File Change Matrix, "Generated catalog output" |
 
 ## Verification Evidence
 
@@ -568,7 +571,49 @@ Filled at Stage 12.
 
 ## Change Description
 
-`update.sh` and `install.sh` tell the deploy step which config and workspace the run uses, given by flag or by variable, absolute or relative. A run with both roots redirected no longer finds the account's real skill install, and the deploy step refuses that folder if the run's config still names it. The install suite's safety check now watches that install too.
+### Outcome
+
+`update.sh` and `install.sh` now tell the deploy step which config and which workspace the run uses. An engineer can try an update or an install in a test folder, and the skills in the desktop application and in the home folder stay as they were. If the test config still names the application's own folder, the deploy step leaves that folder alone and says so.
+
+### Issues resolved
+
+| # | Outcome (one line) | Status |
+|---|---|---|
+| #9674 | A redirected update or install deploys inside its own folders, and the install suite's own safety check now sees the install that was overwritten before | DONE: built. CI and Stages 7 and 8 have still to confirm it |
+
+The card names one way out of the sandbox, the `--config-root` flag that never reached the deploy step. Two more are closed here, because the outcome covers them:
+
+- **Both roots given by variables.** With `PMO_PLATFORM_CONFIG_ROOT` and `PMO_PLATFORM_WORKSPACE_ROOT` set and no flag, an update put the skills in the home folder's `.claude/skills`.
+- **A relative workspace root.** The deploy step read `./sandbox` from the clone's folder and not from the caller's, so the skills landed inside the clone.
+
+### Key decisions
+
+- **Both roots are the sign of a sandbox.** One redirected root alone is a supported set-up, so it changes nothing. Only with both does the deploy step leave the account's application folder alone.
+- **The run goes on, with a notice.** A new sandbox config gets the application's own folder as its default, so this is an ordinary case and no mistake by the caller. The skills still go to the sandbox.
+- **The more exact instruction wins.** A `PMO_PLATFORM_DEPLOY_ROOT` that the caller sets is kept over `PMO_PLATFORM_WORKSPACE_ROOT`. The flag `--workspace-root` wins over both.
+- **A forgotten folder name is refused.** `--workspace-root --dry-run` used to take `--dry-run` for the folder. Both scripts now stop at once and name the flag.
+- **The suite runner clears the three root variables for each member.** Without that, two members could hand the account's own config to a real deploy.
+- **Tests first.** Commit 1 holds only tests and runs red in CI, and Commit 2 turns them green. The suite runner doesn't run on a real account before the merge.
+
+### Reversibility
+
+CHEAP, confidence HIGH: one revert of the merge commit restores the code, with no data migration; a live install that a run has already overwritten is put back by a deploy from `main`, not by the revert.
+
+### Downstream impact
+
+- **After the merge:** the usual `./update.sh`, and nothing else. It behaves as before for anyone who sets no root.
+- **If you keep both variables set for your everyday workspace,** your next update puts the skills in that workspace's `.claude/skills` and no longer in `~/.claude/skills`. It leaves the application's copy alone and prints the notice. To keep the old behavior, set `PMO_PLATFORM_DEPLOY_ROOT` to your home folder. To move to the new one, set it to the workspace, so that `doctor.sh` looks there too.
+- **Only `PMO_PLATFORM_WORKSPACE_ROOT` set:** nothing changes.
+- **The install suite can run on a real account** from the merge on, through its runner. A member started by itself, with the config variable exported, can still write where that config points. That is follow-up F-6.
+- **CI:** the new checks add about 6 runner minutes to a pull request, by estimate. Stage 7 reports the real times. No limit changes.
+- **Carried forward:** the follow-ups F-1 to F-6 above, for the Stage 13 sweep. #8147 and #9933 stay open.
+
+### Cross-references
+
+- This plan from its top; § Rollback Strategy and § Follow-ups hold the detail
+- Milestone: `sandboxed-runs-write-only-inside-the-sandbox` (milestone 469)
+- Design and its review: #10047 and #10048. Build record: #10049
+- User-facing release notes: written at Stage 13 under `release/releases/notes/`, in the file of the version this release claims
 
 ## Issue References
 
