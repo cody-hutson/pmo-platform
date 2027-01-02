@@ -109,7 +109,7 @@ This protocol governs auto-invocation policy. The framework spec consumers bind 
 
 Governs auto-invocation from one skill to another (skill chaining) and post-approval cascade (a single user approval authorizing downstream dependent updates). Operationalizes the existing max-depth-2 architectural constraint codified in **XC-05** (`core/standards/regression-checks.md`) and the dependency edges in [`core/skills/registry.md`](../skills/registry.md) for the specific case of auto-invocation and cascading writes. This subsection does not modify XC-05 or the registry — it cites them as the architectural source of the depth bound and extends their scope to programmatic invocation.
 
-**Platform capability.** The Cowork `Skill` tool permits programmatic invocation from within one skill's execution. Rules C1–C7 constrain when that capability fires automatically; outside these rules, the capability is still present but invocation remains manual (informational handoff tags for the operator).
+**Platform capability.** The Cowork `Skill` tool permits programmatic invocation from within one skill's execution. Rules C1–C7 constrain when that capability fires automatically; outside these rules, the capability is still present but invocation remains manual (informational handoff tags for the operator). One route is exempt: any skill may start `intake-desk` Mode C by itself to log a platform improvement (§ Continuous Improvement Protocol).
 
 | Rule | Name | Specification |
 |---|---|---|
@@ -140,7 +140,7 @@ Governs auto-invocation from one skill to another (skill chaining) and post-appr
 
 Terminating the cascade is always safe — the pending work falls back to a manual handoff tag, not a silent drop. The downstream action remains visible to the operator for manual invocation.
 
-**4-skill cascade allowlist (per C7).** The four auto-cascade target skills are: **comms-writer**, **delivery-engine**, **tracker-manager**, **artifact-generator**. Each target carries a "Chained Invocation Contract" section in its SKILL.md documenting upstream invokers, chained-context pre-fill from the Handoff Manifest, and `chained=true` argument semantics. All other skills remain manual-invocation and do not participate in auto-cascade. Adding a new target requires a GitHub issue + release.
+**4-skill cascade allowlist (per C7).** The four auto-cascade target skills are: **comms-writer**, **delivery-engine**, **tracker-manager**, **artifact-generator**. Each target carries a "Chained Invocation Contract" section in its SKILL.md documenting upstream invokers, chained-context pre-fill from the Handoff Manifest, and `chained=true` argument semantics. All other skills remain manual-invocation and do not participate in auto-cascade; the exempt improvement route above is the one exception. Adding a new target requires a GitHub issue + release.
 
 **Chained-invocation arg encoding.** The Skill-tool `args` string carries the **signal** channel of a chained invocation — which skill-side branch the receiver takes. The **data** channel is the Handoff Manifest (below). Two encodings are valid; a receiver MUST accept both.
 
@@ -284,7 +284,7 @@ Every artifact processing cycle follows a closed loop. This protocol defines the
 5. **Apply** (Tracker Manager — invoke skill): Consume TRACKER_UPDATES and Impact Matrix. Classify updates by Document Tier (per CLAUDE.md File Management Protocol). Auto-write operational tracker updates. Present stakeholder-facing document updates for user approval.
 6. **Close** (PPM Agent): After Tracker Manager completes, confirm pipeline status. Set to CLOSED only when all Impact Matrix entries are resolved or explicitly deferred with reason.
 
-**Skill invocation model:** The PPM Agent produces structured output (TRACKER_UPDATES + Impact Matrix). The Tracker Manager is invoked as a separate skill to consume that output. A skill invokes another automatically only under rules C1–C7 (§ Skill Chaining Protocol); otherwise skills hand work over through files and structured output blocks. The protocol governs the sequence; each skill owns its steps.
+**Skill invocation model:** The PPM Agent produces structured output (TRACKER_UPDATES + Impact Matrix). The Tracker Manager is invoked as a separate skill to consume that output. A skill invokes another automatically only under rules C1–C7 (§ Skill Chaining Protocol), or to log a platform improvement (§ Continuous Improvement Protocol); otherwise skills hand work over through files and structured output blocks. The protocol governs the sequence; each skill owns its steps.
 
 This protocol applies to PPM Agent processing. See § Skill Chaining Protocol above for the generalized cascade mechanism — it applies to any skill that produces tracker updates, governed by rules C1–C7.
 
