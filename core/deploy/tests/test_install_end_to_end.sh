@@ -1423,10 +1423,12 @@ fx_home env-update
 fx_config "${FX_CFG}" "${FX_APP}"
 fx_setup "${REPO_ROOT}"
 # The config is put back to its bare form after the setup, so that the update has keys to add and
-# starts the setup script for it. That call has to go through as well.
+# starts the setup script for it. That call has to go through as well. The update runs from the
+# clone, as the guide says: its check of the declared keys reads them from the current folder.
 fx_config "${FX_CFG}" "${FX_APP}"
 FX_ENV=("PMO_PLATFORM_CONFIG_ROOT=${FX_CFG}" "PMO_PLATFORM_WORKSPACE_ROOT=${FX_WS}")
-fx_out=$(fx_run "${UPDATE}"); fx_rc=$?
+fx_out=$(cd "${REPO_ROOT}" && fx_run "${UPDATE}"); fx_rc=$?
+FX_SETUP="${FX_SETUP}; on the config: $(grep 'ERROR\|Could not compute\|Reconcile exited\|operator.toml reconciled' <<<"${fx_out}" | tr '\n' '|')"
 fx_measure
 fx_ok=$(fx_sandboxed); [ "${FX_NAMED}" -gt 0 ] || fx_ok=0
 grep -qF "operator.toml reconciled." <<<"${fx_out}" || fx_ok=0

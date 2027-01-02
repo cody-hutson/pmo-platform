@@ -528,6 +528,7 @@ P0, fully serial: one card.
 | F-1 | The CI time of the first regression pass reached the mark at which the workflow asks for a fresh look at its budget, before this release adds an arm | Sweep finding: find what made the pass slower. No limit is raised here |
 | F-7 | The end-to-end step takes 5.4 of its 10 minutes, 1.8 before this release. Its six full runs each reach another branch of the code, so none can simply go | Sweep finding, with F-1: make the runs cheaper. No limit is raised here |
 | F-8 | An install with `PMO_INSTANCE_PATH` on a folder that is missing or empty ends with exit 73 and undoes its work, though a guide offers that variable for moving the folder. Nothing is written outside the folders it names, and `main` does the same | Sweep finding |
+| F-9 | An update started from a folder other than the clone can't read the declared config keys. It warns, adds no missing key and goes on. The schema check looks in the current folder, and `update.sh` doesn't pass it the clone. `main` does the same, and nothing is written outside a sandbox | Sweep finding |
 | F-2 | `test_sandbox_roots.sh` starts `update.sh` on the real home in two places, and only the preflight stops it | Sweep finding |
 | F-6 | `test_deploy_sandbox.sh` and `test_deploy_detection_honesty.sh`, started by themselves with the config variable exported, can still write where that config points. The card holds both unchanged | Sweep finding |
 | F-3 | Five other member suites prove the live install on `$HOME` rather than the account home, as the selection map already says | Sweep finding, known |
@@ -619,7 +620,7 @@ CHEAP, confidence HIGH: one revert of the merge commit restores the code, with n
 - **Only `PMO_PLATFORM_WORKSPACE_ROOT` set:** nothing changes for an update. `./install.sh` or `setup-workspace.sh` without `--workspace-root` stops when the variable names a folder other than `~/Claude`, and shows the flag to add. That holds for the maintenance calls of `setup-workspace.sh` too, `--refresh-hooks`, `--restore-hooks` and `--list-hook-snapshots` among them. Before, they worked on `~/Claude` without a word.
 - **The install suite can run on a real account** from the merge on, through its runner. A member started by itself, with the config variable exported, can still write where that config points. That is follow-up F-6.
 - **CI:** the new checks add about 9 runner minutes to a pull request, 2.9 in each of the three places that run them. No limit changes.
-- **Carried forward:** the follow-ups F-1 to F-8 above, for the Stage 13 sweep. #8147 and #9933 stay open.
+- **Carried forward:** the follow-ups F-1 to F-9 above, for the Stage 13 sweep. #8147 and #9933 stay open.
 
 ### Cross-references
 
