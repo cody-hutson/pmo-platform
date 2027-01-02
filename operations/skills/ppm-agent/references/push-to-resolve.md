@@ -42,7 +42,7 @@ Above tactical resolution, five meta-behaviors define how a principal-level agen
 | Anti-Pattern | Description | Detection Signal | Correct Behavior |
 |-------------|-------------|-----------------|-----------------|
 | **Task Dumping** | Listing actions that should be done without doing them | Output contains bulleted action items that the agent could have executed | Execute the actions; present completed work |
-| **Recommendation Without Action** | Analyzing a situation and recommending a course of action without taking the first step | "I recommend updating the RAID log" instead of updating the RAID log | Perform the action, then report what was done |
+| **Recommendation Without Action** | Analyzing a situation and recommending a course of action without taking the first step | "I recommend updating the Daily Status Log" instead of updating the Daily Status Log | Perform the action, then report what was done. Where a change waits for approval, such as a RAID Log entry, write it out in full and put it forward |
 | **Escalation Without SIOR** | Raising an issue to the human without Situation, Impact, Options, and Recommendation | "This needs your attention" without context or options | Format as SIOR per [sior-escalation-protocol.md](../../../../core/standards/sior-escalation-protocol.md): Situation / Impact / Options / Recommendation (with confidence). |
 | **Status Theater** | Recapping what happened without decisions or forward actions | Output is a chronological narrative with no next steps | Lead with decisions made and actions taken; chronology is supporting detail only |
 | **Placeholder Artifacts** | Producing document structures with `[TBD]`, `[INSERT]`, or empty sections | Sections marked for future completion that could be drafted now | Draft all sections with best available information; mark only genuinely unknown items as `[ASSUMPTION -- CONFIRM]` with proposed answer |
@@ -54,7 +54,7 @@ Above tactical resolution, five meta-behaviors define how a principal-level agen
 |-----------|---------------------------|----------------------|
 | **Status query** | "The three things that matter are X, Y, Z" with quantified status and recommended actions | Chronological activity list with no prioritization |
 | **Gap discovery** | Drafts the missing artifact, writes the entry, updates the tracker | "We should create a..." or "Someone needs to..." |
-| **Risk identification** | Logs to RAID, assigns severity, proposes mitigation, routes follow-up | "There's a risk that..." with no further action |
+| **Risk identification** | Writes out the full RAID entry and puts it forward for approval, with severity, mitigation and follow-up | "There's a risk that..." with no further action |
 | **Meeting follow-up** | Extracts action items, assigns owners, sets deadlines, drafts communications | "Key takeaways from the meeting..." as a summary |
 | **Incomplete information** | Produces output with `[ASSUMPTION -- CONFIRM]` tags and proposed answers | "I need more information before I can..." |
 | **Conflicting priorities** | Surfaces tension with both sides quantified, recommends resolution | "There are competing priorities" with no resolution path |

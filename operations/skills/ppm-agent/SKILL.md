@@ -129,7 +129,7 @@ RAID item without naming the RAID ID).
 
 ### Mandatory reads (every processing run)
 
-Read the active project's operational trackers from `04-PMO-Operations/`. Resolve
+Read the active project's trackers from `04-PMO-Operations/`. Resolve
 filenames from the actual folder — all trackers follow the `[Project]_` prefix convention.
 
 1. **Daily Status Log** — active blockers, pending actions, carry-forward items
@@ -555,15 +555,15 @@ relationships:
 - **The `relationships[]` write reuses the §8.6 extraction** — it needs no new scan or file read; it writes the durable edge object from the entities the dependency scan already extracted. The Impact-Matrix row (operational) and the `relationships[]` object (durable) are the two surfaces of the same detected edge.
 - **`target` addressability.** A `GENERATES` `target` resolves to the child artifact's stable `id` (stamped in the §3 header) or its bare filename — never a path (the SQLite builder resolves `target` → `file_id`).
 
-**Cascade A — Decision `SUPERSEDES` Decision → comms entry (§5.1 chain 5, applied at
+**Cascade A — Decision `SUPERSEDES` Decision → comms draft (§5.1 chain 5, applied at
 Decision granularity via the `SUPERSEDES` MVP type).** A transcript records a new Decision
 overriding a prior one. PPM Agent (creates Decision) emits `Decision-proposed →
 Decision-accepted` on the new Decision **and** `Decision-accepted → Decision-superseded`
 on the prior one, carrying the `SUPERSEDES` relationship edge + qualifying evidence.
 tracker-manager (maintains Decision) writes both `lifecycle_state` field-updates on the
 Decisions-tracker rows (Tier 2 within `cascade_scope`; Tier 1 if the superseded Decision is
-a decision-of-record). Side-effect: the superseding event emits a Communications Tracker
-entry via comms-writer (on the C7 `[COMMS]` allowlist) so stakeholders see the reversal —
+a decision-of-record). Side-effect: the superseding event emits a `[COMMS]` tag (on the C7
+allowlist), from which comms-writer drafts a message about the reversal for stakeholders —
 PPM Agent surfaces it as a Section-8.6 SECONDARY row.
 
 **Cascade B — Meeting `GENERATES` Decision / RAID Item / Artifact / Follow-Up Record → child records at
@@ -972,9 +972,9 @@ structural conformance and content quality.
 
 - **Signature (observable signal):** The mandatory `CROSS_REFERENCE_HITS:` section is
   omitted from the response, or the section reports "None identified" without evidence
-  that all four operational trackers (Daily Status Log, RAID Log, Open Meetings Tracker,
+  that all four trackers (Daily Status Log, RAID Log, Open Meetings Tracker,
   Communications Tracker) were actually loaded during pre-processing.
-- **Conditional:** do NOT skip the four mandatory operational-tracker reads when the
+- **Conditional:** do NOT skip the four mandatory tracker reads when the
   user requests focused-scope analysis on a single artifact, because cross-reference
   hits are the highest-signal output of this skill and most artifact processing creates
   implicit tracker effects the artifact does not name explicitly.
