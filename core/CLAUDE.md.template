@@ -269,7 +269,7 @@ retention; schema in `core/schemas/tracker-schemas.md` § Tracker 6), carry-forw
 trackers.
 
 ### Document Tier 3: New Files (Auto-Route with Approval)
-New uploads classified and routed. Transcripts to 05-Transcripts/ (auto-write). Tracker updates still require approval.
+New uploads classified and routed. Transcripts to 05-Transcripts/ (auto-write). Operational tracker updates follow Document Tier 2 (auto-write).
 
 ### Document Tier 4: Context Files (Drift Detection)
 PROJECT.md, OPERATIONS.md, CLAUDE.md. When evidence contradicts a context file, Claude flags the discrepancy and proposes the update.
@@ -277,7 +277,7 @@ PROJECT.md, OPERATIONS.md, CLAUDE.md. When evidence contradicts a context file, 
 Format selection (which on-disk format a given artifact uses) is governed by [OPERATIONS.md §File Format Conventions](/core/governance/OPERATIONS.md). Document Tier classifies WHAT to write and its approval gate; File Format Conventions classify HOW it is stored.
 
 ### Auto-Write Folders
-05-Transcripts/, 06-Emails/, 08-Generated/ — Claude writes freely. All other folders require user approval.
+05-Transcripts/, 06-Emails/, 08-Generated/ — Claude writes freely. All other folders require user approval, except updates to operational trackers (Document Tier 2).
 
 ### 08-Generated/ (Staging Area)
 All Claude-generated artifacts land here first. Promoted to target folder only on user approval. Auto-archived after 10 business days if unreviewed.

@@ -44,7 +44,7 @@ Each tracker schema defines: column name, data type, valid values (if constraine
 
 ## Tracker 1: Daily Status Log
 **File pattern:** `[Project]_Daily_Status_Log.md`
-**Update tier:** Tier 2 (auto-update with approval)
+**Update tier:** Tier 2 (operational — auto-write, then confirm)
 **Update sources:** Transcripts, Jira status changes (via MCP), user-provided digests
 
 ### Structure
@@ -143,7 +143,7 @@ An item can only leave carry-forward if there is evidence:
 
 ## Tracker 2: Communications Tracker
 **File pattern:** `[Project]_Communications_Tracker.md`
-**Update tier:** Tier 2 (auto-update with approval)
+**Update tier:** Tier 2 (operational — auto-write, then confirm)
 **Update sources:** User-provided comms digests, meeting outcomes
 
 ### Structure
@@ -179,7 +179,7 @@ An item can only leave carry-forward if there is evidence:
 
 ## Tracker 3: Open Meetings Tracker
 **File pattern:** `[Project]_Open_Meetings_Tracker.md`
-**Update tier:** Tier 2 (auto-update with approval)
+**Update tier:** Tier 2 (operational — auto-write, then confirm)
 **Update sources:** Transcripts, user-provided digests, calendar references
 
 ### Structure
@@ -224,7 +224,7 @@ No other transitions exist — there is **no** `held → *` and **no** re-open (
 
 ## Tracker 4: Transcript Register
 **File pattern:** `[Project]_Transcript_Register.md` (or `Transcript_Register.md` at project level)
-**Update tier:** Auto-write (Tier 2 for the register itself, but entries auto-added)
+**Update tier:** Tier 2 (operational — auto-write, then confirm)
 **Update sources:** File Router output after transcript classification
 
 **Behavioral note — READ THIS:** The Transcript Register is a **passive search/reference index**, NOT an operational tracker. Its sole purpose is to optimize transcript recall and search across sessions. The transcript file itself remains the source of truth — the register is a lookup tool that helps agents find relevant transcripts quickly. Agents should **never** treat register entries as actionable items, raise flags based on register content, or surface register metadata as findings. Empty entries, missing tags, or PENDING status in the register are normal housekeeping states, not risks or issues to escalate.

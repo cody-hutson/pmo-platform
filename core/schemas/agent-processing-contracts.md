@@ -103,13 +103,13 @@ Each skill contract specifies:
 
 ## Skill 3: Tracker Manager — Update Propagation
 
-**Existing role:** Receives structured `TRACKER_UPDATE` instructions from PPM Agent and other skills, validates against tracker schemas, consolidates changes, presents to user for approval, executes updates.
+**Existing role:** Receives structured `TRACKER_UPDATE` instructions from PPM Agent and other skills, validates against tracker schemas, consolidates changes, writes Document Tier 2 updates and confirms them, and presents Document Tier 1 updates to the user for approval before writing.
 
 **Ecosystem addition:** When updating tracker entries, update lifecycle and evidence fields on tracker files. Emit relationship entries linking tracker updates to their source files.
 
 | Field | Value |
 |-------|-------|
-| **Trigger** | After each approved TRACKER_UPDATE execution |
+| **Trigger** | After each TRACKER_UPDATE execution |
 | **Reads** | Tracker file frontmatter (lifecycle_state, last_evidence_date, entry_count), source file that triggered the update |
 | **Writes** | `lifecycle_state` (refresh to `current` if was `needs-review`), `lifecycle_changed`, `last_evidence_date` (set to today), `entry_count` (recalculated after update) |
 | **Relationships Created** | `RELATES_TO` (tracker → source file that produced the update evidence) |
