@@ -33,11 +33,11 @@ Names used here: "the guide" is `core/governance/OPERATIONS.md`. "The charter te
 
 ## Summary
 
-- **Scope.** One card, #9265: size XL, 16 points, 18 effective. 16 files, this plan and the built packages not counted.
-- **What changes.** The guide, the charter template, the checklist, six skills and the five files beside them state one rule for each of four things: who may write a tracker, how skills start each other, how many clarifying questions are allowed (5), and what class a stakeholder draft has.
+- **Scope.** One card, #9265: size XL, 16 points, 18 effective. 17 files, this plan and the built packages not counted.
+- **What changes.** The guide, the charter template, the checklist, six skills and the eight files beside them state one rule for each of four things: who may write a tracker, how skills start each other, how many clarifying questions are allowed (5), and what class a stakeholder draft has.
 - **Order.** Commit 0, the guide (applied by the operator), the ordinary files, the skills, the packages. One branch, one writer at a time, one pull request, one merge.
 - **Operator steps left:** apply the guide's patch; Stage 9 GO; Stage 12 Execute, asked separately.
-- **Ceiling.** A sixteenth counted file makes the card XL and goes back to the operator.
+- **Ceiling.** Crossed at Stage 8: the operator added a sixteenth and then a seventeenth file, which makes the card XL (DEV-11, DEV-12). The list does not grow again.
 
 ### Release Outcome Statement
 
@@ -53,7 +53,7 @@ Names used here: "the guide" is `core/governance/OPERATIONS.md`. "The charter te
 
 | Issue | Title | Size | Files | Design (sub-task: comments) | Decision | Stage 6 |
 |---|---|---|---|---|---|---|
-| #9265 | Reconcile PMO operating rules across OPERATIONS.md, CLAUDE.md, and ops skills | XL, 16 | 16 | #10037: 8290860631, 8290861817, 8290984986, 8291881815, 8292225618 | 8292908655, 8292955846 | #10039 |
+| #9265 | Reconcile PMO operating rules across OPERATIONS.md, CLAUDE.md, and ops skills | XL, 16 | 17 | #10037: 8290860631, 8290861817, 8290984986, 8291881815, 8292225618 | 8292908655, 8292955846 | #10039 |
 
 **Independent design review:** #10038, comments 8291417159 and 8292148619. It ended with no blocker and no major point open.
 
@@ -79,7 +79,7 @@ No typed artifact relationships — one card, no native edge, and no file is cre
 
 ### File Change Matrix
 
-The operator chose all 15 files at Stage 5 and added the sixteenth, the last row, at Stage 8 (DEV-11). No row is conditional. The guide keeps its 1,311 lines, so no cited line in the process catalogue moves and the three catalogue rows of the Stage 4 plan are struck.
+The operator chose all 15 files at Stage 5 and added the last two rows at Stage 8 (DEV-11, DEV-12). No row is conditional. The guide keeps its 1,311 lines, so no cited line in the process catalogue moves and the three catalogue rows of the Stage 4 plan are struck.
 
 **Release record, not counted in the size**
 
@@ -87,7 +87,7 @@ The operator chose all 15 files at Stage 5 and added the sixteenth, the last row
 release/releases/plans/one-set-of-daily-operating-rules_RELEASE_PLAN.md  ADD
 ```
 
-**#9265: 16 files**
+**#9265: 17 files**
 
 ```text
 core/governance/OPERATIONS.md  EDIT
@@ -106,9 +106,10 @@ operations/skills/pmo-program-coordinator/references/composition-and-reversibili
 core/schemas/agent-processing-contracts.md  EDIT
 operations/skills/pmo-portfolio-manager/SKILL.md  EDIT
 operations/skills/ppm-agent/references/push-to-resolve.md  EDIT
+core/standards/output-format.md  EDIT
 ```
 
-**Built from the six skills, not counted in the size**
+**Built from the six skills and from four more that carry `output-format.md`, not counted in the size**
 
 ```text
 packages/ppm-agent.skill  EDIT
@@ -123,6 +124,14 @@ packages/pmo-program-coordinator.skill  EDIT
 packages/pmo-program-coordinator.skill.sha256  EDIT
 packages/pmo-portfolio-manager.skill  EDIT
 packages/pmo-portfolio-manager.skill.sha256  EDIT
+packages/change-management.skill  EDIT
+packages/change-management.skill.sha256  EDIT
+packages/delivery-engine.skill  EDIT
+packages/delivery-engine.skill.sha256  EDIT
+packages/pmo-process-designer.skill  EDIT
+packages/pmo-process-designer.skill.sha256  EDIT
+packages/pmo-technical-analyst.skill  EDIT
+packages/pmo-technical-analyst.skill.sha256  EDIT
 ```
 
 | File | Edits | What changes |
@@ -196,7 +205,7 @@ Everything lands on one branch, in this order.
 | W1 | Operator, from the hub's patch | The guide, all twelve edits in one patch. The hub reads the result back and commits it as applied by the operator | The file equals the approved text, byte for byte |
 | W2 | Engineering | The charter template, the checklist, the two schema files under `core/schemas/`, the two other standards | The checks for those files read as expected |
 | W3 | Engineering, in a `pmo-skill-editor` Mode A session | Six skill files and two reference files, with the `version:` lines | Mode B ran on all six, and the editor's trailer is in the commit |
-| W4 | Engineering | `bash core/deploy/tools/build-skill-packages.sh ppm-agent tracker-manager comms-writer weekly-status-rollup pmo-program-coordinator pmo-portfolio-manager` | Six packages and six digests changed, and nothing else under `packages/` |
+| W4 | Engineering | `bash core/deploy/tools/build-skill-packages.sh ppm-agent tracker-manager comms-writer weekly-status-rollup pmo-program-coordinator pmo-portfolio-manager change-management delivery-engine pmo-process-designer pmo-technical-analyst` | Ten packages and ten digests changed, and nothing else under `packages/` |
 | W5 | Engineering | Release-wide checks, then the draft pull request | Every row of § Verification Plan has a result |
 
 **Why this order.** The guide is the one home for each rule, so its wording comes first. The packages come last, because each holds a copy of its skill's files. `core/standards/operational-artifacts.md` ships inside two of them.
@@ -257,7 +266,7 @@ Block 2:
 
 - `core/CLAUDE.md.template` and `CLAUDE.md` are two different files, and each is classified on its own. An `unconstrained` row is not an ungoverned one: the template changes only under this card, this plan and the pull request.
 - For the skill rows, the scope and the arming key were read and both hold. The exemption list is `undetermined`, which the procedure resolves to sanctioned-session-required. Each package row carries the class of the skill file it is built from; the repository's tool builds it in W4.
-- The card's class is set by one file out of sixteen. The other fifteen don't wait for the operator's hand.
+- The card's class is set by one file out of seventeen. The other sixteen don't wait for the operator's hand.
 
 ## Risk Register
 
@@ -284,14 +293,14 @@ Block 2:
 | Commit strategy | One commit per wave. Work items are written as a trailing `(#N)` |
 | Review approach | One pull request for the release |
 | Merge strategy | `merge`: one merge commit. Never with a red check |
-| Rollback | Revert the merge commit as one unit, then redeploy the six skills |
-| Deployment mechanism | Merge, then the skill copy step for six skills, then the charter is rendered again on the next update |
+| Rollback | Revert the merge commit as one unit, then redeploy the ten skills |
+| Deployment mechanism | Merge, then the skill copy step for ten skills, then the charter is rendered again on the next update |
 | Publication hold | no |
 | Concurrency | P0, fully serial |
 
 **Skills.** All six carry the migrated marker and go through `pmo-skill-editor` Mode A, with Mode B after the edits. Each skill commit carries the editor's audit trailer. By `core/standards/version-field-semantics.md` § Bump Rules, a change to process steps or to the output contract moves the `version:` field, so each moves to the number this release claims. The provisional number is written first, and the lines are restamped if the number changes.
 
-**Packages.** One run of `core/deploy/tools/build-skill-packages.sh` for the six skills, after the last edit. `core/schemas/agent-processing-contracts.md` ships in no package.
+**Packages.** One run of `core/deploy/tools/build-skill-packages.sh` for the six skills, after the last edit, and for the four more that carry `output-format.md`. Those four keep their `version:` lines, because their own `SKILL.md` files do not change. `core/schemas/agent-processing-contracts.md` ships in no package.
 
 **The rendered charter.** The card says changing the template means rendering `CLAUDE.md` again through `core/deploy/compose.py`. That is an install-side step, and no rendered charter is tracked in this repository. Nothing extra goes in the matrix.
 
@@ -334,7 +343,7 @@ T3 carries two riders into the design: name the seam it extends (the existing C4
 
 ### Per-Issue Verification
 
-Cap 5. The command rows are built from the design's check table (comments 8291881815 and 8292225618 on #10037). Each was run on the baseline and on a copy with all 75 edits; "expected" and "at `7527a5051`" are those two readings. A row marked "guard" or "control" passes before and after: it must not go red, and proves nothing alone. Line numbers are the baseline's and move by a few lines. The rows that carry a second reading, at `619ed6bd5`, were added after the first round of testing: each was red at the baseline or at that commit, and passes with the corrections. A third reading, at `0d65c0b51`, belongs to the rows that the second round added or changed, and one at `4f47f1ab7` to the rows for the sixteenth file.
+Cap 5. The command rows are built from the design's check table (comments 8291881815 and 8292225618 on #10037). Each was run on the baseline and on a copy with all 75 edits; "expected" and "at `7527a5051`" are those two readings. A row marked "guard" or "control" passes before and after: it must not go red, and proves nothing alone. Line numbers are the baseline's and move by a few lines. The rows that carry a second reading, at `619ed6bd5`, were added after the first round of testing: each was red at the baseline or at that commit, and passes with the corrections. A third reading, at `0d65c0b51`, belongs to the rows that the second round added or changed, one at `4f47f1ab7` to the rows for the sixteenth file, and one at `758801575` to the rows of the last round.
 
 | Issue | AC | Verification Method | Expected Result | At `7527a5051` | Role |
 |---|---|---|---|---|---|
@@ -411,12 +420,18 @@ Cap 5. The command rows are built from the design's check table (comments 829188
 | #9265 | AC-1xx | `grep -c -F -e 'updating the RAID log' -e 'Logs to RAID' operations/skills/ppm-agent/references/push-to-resolve.md` expect 0 | 0 | 2; 2 at `4f47f1ab7` | red today |
 | #9265 | AC-1yy | `grep -c -F -e 'such as a RAID Log entry, write it out in full and put it forward' -e 'Writes out the full RAID entry and puts it forward for approval' operations/skills/ppm-agent/references/push-to-resolve.md` at least 2 | at least 2 | 0; 0 at `4f47f1ab7` | red today |
 | #9265 | AC-1zz | `grep -c -F -e "Read the active project's operational trackers" -e 'all four operational trackers' -e 'four mandatory operational-tracker reads' operations/skills/ppm-agent/SKILL.md` expect 0 | 0 | 3; 3 at `4f47f1ab7` | red today |
+| #9265 | AC-1aaa | `grep -c -F -e 'Level 1 means that it is written out in full and put forward' operations/skills/ppm-agent/references/push-to-resolve.md` at least 1 | at least 1 | 0; 0 at `758801575` | red today |
+| #9265 | AC-1bbb | `grep -c -F -e 'changes to operational trackers, output structured' -e 'across all operational trackers loaded' -e 'against ALL operational trackers already' -e 'operational trackers internally inconsistent' operations/skills/ppm-agent/SKILL.md` expect 0 | 0 | 4; 4 at `758801575` | red today |
+| #9265 | AC-1ccc | `grep -c -F -e 'Section 8.6 Impact Matrix rows for Document Tier 2 trackers' -e 'Section 8.6 Impact Matrix rows and Section 5 decisions' operations/skills/ppm-agent/SKILL.md` at least 2 | at least 2 | 0; 0 at `758801575` | red today |
+| #9265 | AC-1ddd | `grep -c -F -e 'Outside the staging area, a write to a Document Tier 1 or Tier 4 file is presented and approved before step 1' core/standards/output-format.md` at least 1 | at least 1 | 0; 0 at `758801575` | red today |
 | #9265 | AC-2f | `grep -c -F -e 'One route is exempt: any skill may start' core/governance/OPERATIONS.md` at least 1 | at least 1 | 0; 0 at `619ed6bd5` | red today |
 | #9265 | AC-2g | `grep -c -F -e 'the exempt improvement route above is the one exception' -e 'or to log a platform improvement (§ Continuous Improvement Protocol); otherwise' core/governance/OPERATIONS.md` at least 2 | at least 2 | 0; 0 at `619ed6bd5` | red today |
 | #9265 | AC-2h | `grep -c -E 'handoff tags for the operator\)\.$' core/governance/OPERATIONS.md` expect 0 | 0 | 1; 1 at `619ed6bd5`; 0 at `0d65c0b51` | red today |
 | #9265 | AC-2i | `grep -c -F -e 'participate in auto-cascade. Adding a new target' -e '(§ Skill Chaining Protocol); otherwise' core/governance/OPERATIONS.md` expect 0 | 0 | 1; 2 at `619ed6bd5`; 0 at `0d65c0b51` | red today |
 | #9265 | AC-2j | `grep -c -F -e 'Decision → comms entry' -e 'the superseding event emits a Communications Tracker' operations/skills/ppm-agent/SKILL.md` expect 0 | 0 | 2; 2 at `4f47f1ab7` | red today |
 | #9265 | AC-2k | `grep -c -F -e 'from which comms-writer drafts a message about the reversal' operations/skills/ppm-agent/SKILL.md` at least 1 | at least 1 | 0; 0 at `4f47f1ab7` | red today |
+| #9265 | AC-2l | `grep -c -F -e 'PPM Agent surfaces it as a Section-8.6 SECONDARY row' operations/skills/ppm-agent/SKILL.md` expect 0 | 0 | 1; 1 at `758801575` | red today |
+| #9265 | AC-2m | `grep -c -F -e 'PPM Agent lists the tag in the Section 10 handoff manifest' operations/skills/ppm-agent/SKILL.md` at least 1 | at least 1 | 0; 0 at `758801575` | red today |
 | #9265 | AC-3j | `grep -c -F -e 'the user is asked to resolve ambiguity' core/standards/principal-standard-checklist.md` expect 0 | 0 | 2; 2 at `619ed6bd5` | red today |
 | #9265 | AC-3k | `grep -c -F -e 'asked to settle something the agent should resolve' core/standards/principal-standard-checklist.md` at least 2 | at least 2 | 0; 0 at `619ed6bd5` | red today |
 | #9265 | AC-1 | `grep -c -F 'Document Tier 2' core/governance/OPERATIONS.md` at least 1 [READER-GRADED — guide 46, 230, 382, 1019, 1062 to 1064, 1117 to 1139; the charter template's Document Tier 2 section, 272 and 280; `ppm-agent` 231 to 244 and 396 to 402; `tracker-manager` 4, 22 to 26, 65 to 68, 239 to 292, 641 to 644, 734 to 764; `weekly-status-rollup` 138 to 147; the coordinator 20 to 25, 50 to 75, 106 to 138 and its reference file 8 to 28; the contracts file 104 to 116; `pmo-portfolio-manager` 136] | The four files contain zero mutually contradictory Document Tier 2 write-authorization clauses. Every sentence says that an operational tracker update is written without waiting and then confirmed, and that Document Tier 1 changes wait. Every reason given for "cheap to undo" is true for a write nobody approved first | they disagree | red today |
@@ -566,7 +581,7 @@ The Commit 0 comment on #10039 records the re-verify: the tag read, the next fre
 | Case | Trigger | Procedure |
 |---|---|---|
 | Before the merge | The operator rejects a wording | Change the text on the branch. The guide goes back through a new patch |
-| Whole release | A rule turns out wrong in use | Revert the merge commit as one unit, rebuild nothing (the revert restores the packages), redeploy the six skills |
+| Whole release | A rule turns out wrong in use | Revert the merge commit as one unit, rebuild nothing (the revert restores the packages), redeploy the ten skills |
 | Forward fix | One sentence is unclear | A `fix/` branch through the normal process |
 
 Reverting touches the guide, so the operator carries out that part. The version tag stays; it is the record that the number was claimed. Reversibility: **CHEAP**, confidence HIGH.
@@ -575,7 +590,7 @@ Reverting touches the guide, so the operator carries out that part. The version 
 
 | # | Source | Target | Mechanism | Verification |
 |---|---|---|---|---|
-| 1 | six skill folders | the installed skill copies | the deploy script, after the merge | source and copy are identical |
+| 1 | ten skill folders | the installed skill copies | the deploy script, after the merge | source and copy are identical |
 | 2 | `core/CLAUDE.md.template` | the rendered charter | the operator's next platform update | the changed sentence reads the new way |
 
 Schema migrations and memory evictions: N/A — enumerated over data migrations, tracker-structure changes, config keys and memory entries; none present in this release. The schema files change a sentence about approval, not a field.
@@ -610,6 +625,7 @@ Three things the release note and the Stage 9 briefing say in plain words (comme
 | DEV-9 | 7 | The walkthrough on the corrected text has no record written by the tester, which step 5 of its method asks for. The hub asked for it after the run, and a safety filter stopped the answer without giving a reason; it was not asked for again. The end of criterion 5, "without hitting any rule contradiction", rests on the files, the complete reply and two readers of the text | Hub; finding F-15 in comment 8297042809 on #10040 |
 | DEV-10 | 7 | One more correction after the second round (F-17): `tracker-manager` no longer says that only two kinds of writes wait, and names its check of the target file. Four rows were added so that an old sentence beside its correction turns a check red (F-16) | Hub, on the same comment. Stage 7 had proposed a follow-up; the fix is one sentence and one package |
 | DEV-11 | 8 | A sixteenth file joined, `push-to-resolve.md` in the `ppm-agent` package: two lines still told an agent to update the RAID Log first. L became XL by file count; the five criteria stay. Two older points in `ppm-agent` were corrected in the same package, in five places: what the chain to `comms-writer` gives, and the RAID Log counted as an operational tracker | Operator for the file, 2027-01-01; hub for the two points. Findings Q-01 and Q-02, comment 8298296888 on #10041 |
+| DEV-12 | 8 | One last round. `output-format.md` joined as the seventeenth file, because it put the write before the approval for every document; four more packages carry it. Eight more edits: a rule for everything that waits in `push-to-resolve.md`, and seven places in `ppm-agent` where the round before had left "operational trackers" too narrow or where a matrix row had no tier. Stage 7 read the wording in place before the build | Operator for the file and the round, 2027-01-02; hub for the rest. Findings F-21 and F-23 to F-26, comment 8299385265 on #10041 |
 
 ## Verification Evidence
 
@@ -651,7 +667,9 @@ The command of row `AC-3` passes at every commit. What it stands for is the chec
 
 **After the second round:** one sentence in `tracker-manager` and its package (DEV-10). At `4f47f1ab7` Stage 7 passed the difference, comment 8297172752 on #10040, and all 66 checks of the pull request were green; the install regression suite passed.
 
-**During Stage 8:** the sixteenth file and five places in `ppm-agent` (DEV-11). Stage 7 reads that difference, and a new walkthrough runs on it. Stage 8 adds its results here.
+**During Stage 8:** the sixteenth file and five places in `ppm-agent` (DEV-11). Stage 7 passed criteria 1 to 4 on `758801575` (comment 8298575487 on #10040), and two walkthroughs ran on it, one of them with a change to the project plan: both kept every waiting document back. Stage 8 accepted it on conditions, with criterion 5 partly met (comment 8298775899 on #10041).
+
+**The last round:** the seventeenth file and eight more edits (DEV-12). Stage 7 reads the result, one more walkthrough runs on it, and Stage 8 gives its final verdict. F-08 and F-22 stay follow-ups, so criterion 5 stays partly met on the strict reading; the operator was told so before choosing.
 
 ## Deployment Execution Log
 
@@ -661,19 +679,19 @@ Filled at Stage 12.
 
 ### Outcome
 
-The files the PMO skills work from every day now give one answer to four questions: whether a tracker update is written first or approved first, when a skill may start another skill, what kind of document a chained draft is, and how many clarifying questions a skill may ask. Role skills that say they start others are not changed here; a follow-up covers them. Before this release, `OPERATIONS.md`, the workspace template, the standards and six skills gave different answers.
+The files the PMO skills work from every day now give one answer to four questions: whether a tracker update is written first or approved first, when a skill may start another skill, what kind of document a chained draft is, and how many clarifying questions a skill may ask. What role skills say about starting others is not changed here; a follow-up covers it. Before this release, `OPERATIONS.md`, the workspace template, the standards and six skills gave different answers.
 
 ### Issues resolved
 
 | # | Outcome (one line) | Status |
 |---|---|---|
-| #9265 | 75 edits in 15 files, 15 corrections after testing, and 7 edits with a sixteenth file. Operational trackers are written and then confirmed; stakeholder documents and context files wait for approval. A skill starts another only under rules C1 to C7, except to log a platform improvement. A chained stakeholder draft is Document Tier 1. The cap is 5 questions everywhere | Built and tested |
+| #9265 | 75 edits in 15 files, 15 corrections after testing, 7 edits with a sixteenth file, and 9 in a last round with a seventeenth. Operational trackers are written and then confirmed; stakeholder documents and context files wait for approval. A skill starts another only under rules C1 to C7, except to log a platform improvement. A chained stakeholder draft is Document Tier 1. The cap is 5 questions everywhere | Built and tested |
 
 ### Key decisions
 
 - **The cap is 5 (operator, 2027-01-01).** It was 2 in the principal-standard checklist and 5 everywhere else. The checklist gets looser on the count, and its two tests for a fair question become one.
 - **All 15 files that state the old rules are in (operator, 2027-01-01).** The card had named six. Three files that ship inside the changed skills would still have stated the old tracker rule.
-- **A sixteenth file is in (operator, 2027-01-01).** The acceptance review found the old rule in one more file that ships inside a changed skill.
+- **A sixteenth and a seventeenth file are in (operator, 2027-01-01 and 2027-01-02).** The acceptance review found the old rule in one more file that ships inside a changed skill. Testing then found a shared standard that put the write before the approval for every document; it ships in six skills, four of them new to this release.
 - **An action item can be logged before the operator sees it, in one case (operator, 2027-01-01).** Its details must be complete, and C7 must allow a chain to take it. The operator is told right after. This changes the rule of #237, under which an action item always came to the operator first. Every other action item still does.
 - **A chained stakeholder draft must be checked before the operator sees it.** `comms-writer`'s readiness check, which already runs on every draft, is that check. Nothing is sent without approval, as before.
 - **The session handoff is no longer on the list of files that need an issue and a plan for every change (ruling of 2026-09-10 on #6624).** The same file said to update it at the end of every session.
@@ -682,13 +700,13 @@ The files the PMO skills work from every day now give one answer to four questio
 
 ### Reversibility
 
-**CHEAP, HIGH confidence.** One revert of the merge restores the text and the six packages, and the six skills are deployed again; no data is migrated. Tracker rows written in the meantime stay. They can be corrected by another update, or by the operator in the tracker itself where a closing state, such as a held meeting, allows no update.
+**CHEAP, HIGH confidence.** One revert of the merge restores the text and the ten packages, and the ten skills are deployed again; no data is migrated. Tracker rows written in the meantime stay. They can be corrected by another update, or by the operator in the tracker itself where a closing state, such as a held meeting, allows no update.
 
 ### Downstream impact
 
 - **Operator, on transcripts:** some action items appear in the tracker first and in a confirmation right after, as above.
 - **Operator, with the Program Coordinator:** operational tracker updates are written first and then confirmed. They used to wait for approval.
-- **Deployment:** six skills are deployed again: `ppm-agent`, `tracker-manager`, `comms-writer`, `weekly-status-rollup`, `pmo-program-coordinator` and `pmo-portfolio-manager`.
+- **Deployment:** ten skills are deployed again: `ppm-agent`, `tracker-manager`, `comms-writer`, `weekly-status-rollup`, `pmo-program-coordinator` and `pmo-portfolio-manager`, and, for the one shared file, `change-management`, `delivery-engine`, `pmo-process-designer` and `pmo-technical-analyst`.
 - **Installed workspaces:** the workspace file made from `core/CLAUDE.md.template` takes the new wording at the operator's next update, not at the merge.
 - **#7542, #7541 and #7543** edit `ppm-agent` and start after this merge. #7542's sixth criterion uses the class that this release settles; a notice is on #7542.
 - **Carried forward, one follow-up at Stage 13:** older wording near the changed lines that no edit here touches. Comment 8294726195 on #10039 lists it. In `core/standards/agent-handoff-framework.md`, one row still allows for a comms draft of Document Tier 2. The findings that wait for a follow-up are in comments 8297042809 on #10040 and 8298296888 on #10041, and the open question about the rollup file is in comment 8291881815 on #10037.
@@ -697,7 +715,7 @@ The files the PMO skills work from every day now give one answer to four questio
 
 - Milestone: `one-set-of-daily-operating-rules` (milestone 471), epic #9264
 - Design and its review: #10037 and #10038; § Scope names the comments
-- Decisions: comments 8292908655 and 8292955846 on #10037, 8296292289 and 8297105897 on #10040, and 8298296888 on #10041
+- Decisions: comments 8292908655 and 8292955846 on #10037, 8296292289 and 8297105897 on #10040, and 8298296888 and 8299385265 on #10041
 - Build record: #10039. Test and QA records: #10040 and #10041
 - User-facing release notes: written at Stage 13 under `release/releases/notes/`
 
