@@ -1464,12 +1464,15 @@ fx_verdict "[decoy:relative-root] an install with a relative flag and a relative
 # A root flag that lost its folder swallows the next option, so --dry-run becomes the workspace
 # root. Neither script may take that name for a folder and do a real run in it. Its skills would
 # land beside the caller or in the checkout the script lives in, so both places are counted.
-# Exit 99 is fx_run's own refusal and proves nothing about the script.
+# Exit 99 is fx_run's own refusal and proves nothing about the script. The installer runs
+# unattended: otherwise, with the refusal gone, its first question would stop it instead.
 for fx_script in update install; do
+  fx_args=(--workspace-root --dry-run)
+  [ "${fx_script}" = install ] && fx_args+=(--non-interactive)
   fx_home "refuse-${fx_script}"
   FX_STRAY="${FX_SRC}/--dry-run"
   fx_out=$(cd "${FX}/refuse-${fx_script}" && fx_run "${FX_SRC}/${fx_script}.sh" \
-    --workspace-root --dry-run); fx_rc=$?
+    "${fx_args[@]}"); fx_rc=$?
   fx_beside=$(fx_skills "${FX}/refuse-${fx_script}/--dry-run/.claude/skills")
   FX_SETUP="; in a folder named --dry-run beside the caller: ${fx_beside}"
   fx_measure
@@ -1480,6 +1483,20 @@ for fx_script in update install; do
   fx_verdict "[refuse:missing-folder] ${fx_script}.sh given --workspace-root without a folder stops, changes none of the account's files and deploys no skill" "${fx_ok}"
 done
 
+# The installer has no variable for the workspace root, while update.sh and doctor.sh read one.
+# A caller who gives both roots as variables must not get an install into the account: the
+# script stops and names the flag.
+fx_home var-install
+fx_config "${FX_CFG}" "${FX_APP}"
+FX_ENV=("PMO_PLATFORM_CONFIG_ROOT=${FX_CFG}" "PMO_PLATFORM_WORKSPACE_ROOT=${FX_WS}")
+fx_out=$(fx_run "${REPO_ROOT}/install.sh" --non-interactive); fx_rc=$?
+fx_measure
+fx_ok=0
+[ "${fx_rc}" -eq 64 ] && [ "${FX_DELTA}" -eq 0 ] && [ "${FX_HOME_DELTA}" -eq 0 ] \
+  && [ ! -e "${FX_HOME}/Claude" ] && [ $((FX_OWN + FX_NAMED)) -eq 0 ] \
+  && grep -qF -- "--workspace-root '${FX_WS}'" <<<"${fx_out}" && fx_ok=1
+fx_verdict "[refuse:workspace-variable] install.sh given the workspace root only as a variable stops, changes none of the account's files and names the flag" "${fx_ok}"
+
 # The ordinary case, which must not change. The account's config names a base that is not the
 # default place, so a skill landing there proves the config was read.
 fx_home default
@@ -1488,6 +1505,15 @@ fx_out=$(cd "${REPO_ROOT}" && fx_run core/deploy/deploy.sh --deploy pmo-qa-audit
 fx_measure
 fx_ok=0; [ "${fx_rc}" -eq 0 ] && [ "${FX_NAMED}" -gt 0 ] && [ "${FX_DELTA}" -eq 0 ] && fx_ok=1
 fx_verdict "[default:no-flags] with no root flags a deploy still goes to the install base the account's config names" "${fx_ok}"
+
+# The everyday form of it: the config names the application's own folder, and the skill has to
+# land there. Only here could the guard for that folder step in by mistake.
+fx_home everyday
+fx_out=$(cd "${REPO_ROOT}" && fx_run core/deploy/deploy.sh --deploy pmo-qa-auditor); fx_rc=$?
+fx_measure
+fx_ok=0
+[ "${fx_rc}" -eq 0 ] && [ "$(fx_skills "${FX_DECOY}/${FX_SESSION_REL}")" -gt 0 ] && fx_ok=1
+fx_verdict "[default:application] with no root flags a deploy still goes to the application's own folder when the account's config names it" "${fx_ok}"
 
 # Nor must a deploy root on its own: that is the documented install into another workspace, and
 # the account's application still gets its copy. The default place moves with the deploy root,

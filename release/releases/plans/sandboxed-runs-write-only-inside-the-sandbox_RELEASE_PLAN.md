@@ -36,7 +36,7 @@ Names used here: "the deploy step" is `core/deploy/deploy.sh --deploy`, started 
 - **Scope.** One card, #9674: a P1 defect in shipped install and update behaviour.
 - **Size: L, 8 points.** The card was filed as M. Thirteen tracked files change besides this plan, the sizing rubric reads seven to fifteen as L, and fifteen is the ceiling.
 - **The card's fix has two halves, and the first half alone isn't enough.** Handing the config root to the deploy step stops the reported escape. It doesn't stop a sandboxed install that starts from an empty config root: the installer writes the account's own install base into that new config, and the deploy step would then read it. § Implementation Sequence has the code path.
-- **Two more ways out of the sandbox are closed.** An update that gets both roots from environment variables, and a workspace root given as a relative path. Both lie inside the outcome below, and the four criteria don't name them.
+- **Three more ways out of the sandbox are closed.** An update that gets both roots from environment variables, a workspace root given as a relative path, and an install that gets its workspace root only from a variable. All three lie inside the outcome below, and the four criteria don't name them.
 - **A fourth member suite has the same defect.** `test_instance_path_roundtrip.sh` runs two real updates with the real home. The card names three.
 - **Order.** Commit 0 (this plan), then the tests red, then the fix green, then the texts. One branch, one pull request, one merge.
 - **Stage 5 ran**, because the mechanism was open. Its design and the independent review of it are on #10047 and #10048.
@@ -212,9 +212,10 @@ So half A alone would open a case that is closed today. The card already lists t
 
 Limits on both: the key must not be empty after a fresh install (`test_upgrade_config_durability.sh`, arm P-2c). A rule that refuses every base outside the deploy root is too wide, because it breaks `test_detect_install_path_spaces.sh` and the sandbox pin of AC-2. `--workspace-root` alone is a documented way to install for real in another folder (`docs/INSTALL.md:95`), so it can't be the only sign of a sandbox.
 
-**Half D, the two other ways out** (added at Stage 5).
+**Half D, the other ways out** (two added at Stage 5, the third at Stage 7).
 
-- *Both roots from variables.* `update.sh` reads the workspace root from `PMO_PLATFORM_WORKSPACE_ROOT` but gives the deploy step a deploy root only for the flag, so the skills land in `~/.claude/skills`. It now hands the deploy root over when the variable names a folder other than the default **and** the run has a config root of its own. The variable alone changes nothing, on purpose: it may be kept set for a workspace whose skills belong in the home folder. The installer reads no such variable.
+- *Both roots from variables.* `update.sh` reads the workspace root from `PMO_PLATFORM_WORKSPACE_ROOT` but gives the deploy step a deploy root only for the flag, so the skills land in `~/.claude/skills`. It now hands the deploy root over when the variable names a folder other than the default **and** the run has a config root of its own. The variable alone changes nothing, on purpose: it may be kept set for a workspace whose skills belong in the home folder.
+- *The workspace root of an install, given only as a variable.* The installer reads no such variable, and it used to ignore one without a word: the install went to the default workspace, the home folder's skills and the application's copy. It now stops and names the flag, unless the variable names the default workspace anyway. Reading the variable instead was not taken: it would move the install of anyone who keeps it set for everyday use.
 - *A relative root.* The deploy step runs from the clone, where a relative path names another folder. Both entry scripts make both roots absolute against the caller's folder before anything uses them.
 
 - *A value that starts with `-`.* Both scripts refuse it as a root, because made absolute it would hide a forgotten folder name in front of `--dry-run`.
@@ -252,6 +253,8 @@ A newer push cancels the older push's run. Commit 2 waits until the run on Commi
 | `[default:no-flags]` | same | without root flags, the deploy step still takes the base from the default config | green, and stays green |
 | `[default:other-workspace]` | same | with only a deploy root set, skills still go to the base the account's config names | green, and stays green |
 | `[refuse:missing-folder]`, twice | same | `--workspace-root --dry-run`, a forgotten folder name, stops both scripts and starts no real run | green, and stays green |
+| `[refuse:workspace-variable]` | same, added at Stage 7 | an install that gets the workspace root only as a variable stops and names the flag | red: the install goes to the account |
+| `[default:application]` | same, added at Stage 7 | without root flags, and with a config that names the application's own folder, a skill lands there | green, and stays green. Red when the guard forgets to ask for both roots |
 | `[runner:own-roots]` | `test_upgrade_config_durability.sh` | the runner starts a member with none of the caller's three root variables | red |
 | `[install-base:seen]` | `test_upgrade_config_durability.sh` | a file changed under a fixture's install base makes the proof say "changed" | red |
 | `[install-base:clean]` | same | the application's own writes don't set it off | green, the control for the arm above |
@@ -393,12 +396,14 @@ The commands show that an arm exists. The CI run shows what it does; the next ta
 | Check | Method | Expected |
 |---|---|---|
 | The release outcome, for variables and relative paths | `grep -c -F -e "[decoy:env-update]" -e "[decoy:relative-root]" core/deploy/tests/test_install_end_to_end.sh` at least 3 | Neither form lets a run out of its sandbox. Reads 0 at the pin |
+| The release outcome, for an install that gets its workspace root only from a variable | `grep -c -F "[refuse:workspace-variable]" core/deploy/tests/test_install_end_to_end.sh` at least 1 | The install stops with exit 64, changes nothing of the account's and names the flag. Reads 0 at the pin |
+| The everyday deploy is covered | `grep -c -F "[default:application]" core/deploy/tests/test_install_end_to_end.sh` at least 1 | The skill lands in the application's own folder. Reads 0 at the pin |
 | The suite is safe on an account that keeps the root variables set | `grep -c -F "[runner:own-roots]" core/deploy/tests/test_upgrade_config_durability.sh` at least 1 | Red on Commit 1, green after. Reads 0 at the pin |
 | A real install in another folder keeps its deploy | `grep -c -F "[default:other-workspace]" core/deploy/tests/test_install_end_to_end.sh` at least 1 | Green on Commit 1 and after. Reads 0 at the pin |
 | The release outcome, for a new config | `grep -c -F "[decoy:fresh-config]" core/deploy/tests/test_install_end_to_end.sh` at least 1 | `install.sh` with an empty config root changes nothing under the decoy. Reads 0 at the pin |
 | Red first | [DEFERRED — Stage 7 reads the CI run on Commit 1] | End-to-end suite: eight FAIL and four PASS, the two `[default:*]` and the two `[refuse:missing-folder]` arms. Durability suite: three FAIL and one PASS, `[install-base:clean]`. Each red prints the counts that show the defect, and no other arm changes |
 | Green after | [DEFERRED — Stage 7 reads the CI run on the release head] | All arms pass, on both passes of the regression job |
-| The half-done fix is caught | [DEFERRED — Stage 7 takes half B out of a copy in its own folder and runs the arms in a fixture home whose every root it has printed and checked] | With the guard out, `[decoy:fresh-config]` fails and `[decoy:update]` passes. With the guard widened to a deploy root alone, `[default:other-workspace]` fails. With the refusal of a value that starts with `-` taken out, `[refuse:missing-folder]` fails |
+| The half-done fix is caught | [DEFERRED — Stage 7 takes half B out of a copy in its own folder and runs the arms in a fixture home whose every root it has printed and checked] | With the guard out, `[decoy:fresh-config]` fails and `[decoy:update]` passes. With the guard widened to a deploy root alone, `[default:other-workspace]` fails. With the refusal of a value that starts with `-` taken out, `[refuse:missing-folder]` fails. With the refusal of a lone workspace variable taken out of the installer, `[refuse:workspace-variable]` fails. With a guard that holds whatever the roots are, `[default:application]` fails |
 | No shared sandbox folder is left | `grep -c -F "/tmp/test-cowork" core/deploy/tests/test_instance_path_roundtrip.sh` expect 0 | 0. Reads 1 at the pin in each of the four member suites; Stage 8 reads the other three |
 | The CI probe keeps its contract | [DEFERRED — the step "R-8 precision probe" in the install regression job] | green, with exactly one failing R-8 line for the planted write |
 | CI time | [DEFERRED — Stage 7 reports both passes and the end-to-end step against the last four runs: 18.9–32.2, 18.5–24.8 and 2.1–2.5 minutes] | The increase is named with its cause. No limit is changed |
@@ -519,6 +524,8 @@ P0, fully serial: one card.
 | # | Finding | Disposition |
 |---|---|---|
 | F-1 | The CI time of the first regression pass reached the mark at which the workflow asks for a fresh look at its budget, before this release adds an arm | Sweep finding: find what made the pass slower. No limit is raised here |
+| F-7 | The end-to-end step takes 5.4 of its 10 minutes, 1.8 before this release. Its six full runs each reach another branch of the code, so none can simply go | Sweep finding, with F-1: make the runs cheaper. No limit is raised here |
+| F-8 | `test_install_exit_propagation.sh`, started by itself with the workspace variable exported, now meets the installer's new refusal. The runner and CI clear that variable | Sweep finding, with F-6 |
 | F-2 | `test_sandbox_roots.sh` starts `update.sh` on the real home in two places, and only the preflight stops it | Sweep finding |
 | F-6 | `test_deploy_sandbox.sh` and `test_deploy_detection_honesty.sh`, started by themselves with the config variable exported, can still write where that config points. The card holds both unchanged | Sweep finding |
 | F-3 | Five other member suites prove the live install on `$HOME` rather than the account home, as the selection map already says | Sweep finding, known |
@@ -560,6 +567,8 @@ P0, fully serial: one card.
 | 6 | 5 | `docs/UPDATE.md` joins as the thirteenth file | Recorded on #10047 |
 | 7 | 5 | Five amendments from the second design review: the runner clears the root variables, a root value that starts with `-` is refused, isolated git commands in the sandbox clone, and two sets of corrected sentences | Design decision on #10047 (comment 8293415868) |
 | 8 | 6 | The generated page `core/process-catalog/views/data-flow.md` joins Commit 3 | This plan, § File Change Matrix, "Generated catalog output" |
+| 9 | 7 | The installer stops when the workspace root is given only as a variable. Dev testing had proposed a later card; the release outcome covers it, as it did in row 5 | Recorded on #10050 |
+| 10 | 7 | Two checks added, one made able to fail, and three guide sentences corrected, from dev testing | Recorded on #10050 |
 
 ## Verification Evidence
 
@@ -581,10 +590,11 @@ Filled at Stage 12.
 |---|---|---|
 | #9674 | A redirected update or install deploys inside its own folders, and the install suite's own safety check now sees the install that was overwritten before | DONE: built. CI and Stages 7 and 8 have still to confirm it |
 
-The card names one way out of the sandbox, the `--config-root` flag that never reached the deploy step. Two more are closed here, because the outcome covers them:
+The card names one way out of the sandbox, the `--config-root` flag that never reached the deploy step. Three more are closed here, because the outcome covers them:
 
 - **Both roots given by variables.** With `PMO_PLATFORM_CONFIG_ROOT` and `PMO_PLATFORM_WORKSPACE_ROOT` set and no flag, an update put the skills in the home folder's `.claude/skills`.
 - **A relative workspace root.** The deploy step read `./sandbox` from the clone's folder and not from the caller's, so the skills landed inside the clone.
+- **An install with the workspace root only in a variable.** The installer has no such variable and said nothing, so the install went to the home folder and to the application. It now stops and names the flag to use.
 
 ### Key decisions
 
@@ -603,10 +613,10 @@ CHEAP, confidence HIGH: one revert of the merge commit restores the code, with n
 
 - **After the merge:** the usual `./update.sh`, and nothing else. It behaves as before for anyone who sets no root.
 - **If you keep both variables set for your everyday workspace,** your next update puts the skills in that workspace's `.claude/skills` and no longer in `~/.claude/skills`. It leaves the application's copy alone and prints the notice. To keep the old behavior, set `PMO_PLATFORM_DEPLOY_ROOT` to your home folder. To move to the new one, set it to the workspace, so that `doctor.sh` looks there too.
-- **Only `PMO_PLATFORM_WORKSPACE_ROOT` set:** nothing changes.
+- **Only `PMO_PLATFORM_WORKSPACE_ROOT` set:** nothing changes for an update. `./install.sh` without `--workspace-root` stops when the variable names a folder other than `~/Claude`, and shows the flag to add.
 - **The install suite can run on a real account** from the merge on, through its runner. A member started by itself, with the config variable exported, can still write where that config points. That is follow-up F-6.
-- **CI:** the new checks add about 6 runner minutes to a pull request, by estimate. Stage 7 reports the real times. No limit changes.
-- **Carried forward:** the follow-ups F-1 to F-6 above, for the Stage 13 sweep. #8147 and #9933 stay open.
+- **CI:** the new checks add about 9 runner minutes to a pull request, 2.9 in each of the three places that run them. No limit changes.
+- **Carried forward:** the follow-ups F-1 to F-8 above, for the Stage 13 sweep. #8147 and #9933 stay open.
 
 ### Cross-references
 

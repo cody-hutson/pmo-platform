@@ -67,6 +67,9 @@ Options:
                         PATH/.claude/skills instead of the live ~). To
                         sandbox an install, redirect both roots. A relative
                         PATH, in either, counts from the current folder.
+                        There is no variable for this one: if
+                        PMO_PLATFORM_WORKSPACE_ROOT names another folder and the
+                        flag is missing, the install stops.
   --config-root PATH    Root for operator config writes (default:
                         ${HOME}/.config/pmo-platform; or PMO_PLATFORM_CONFIG_ROOT
                         env var). Used by integration tests + sandboxed dry-runs
@@ -190,12 +193,13 @@ main() {
   # setup-workspace.sh refuses it as before. A value that starts with "-" is refused here: the
   # folder was left out and the next option taken for it, and made absolute that name would
   # pass for a folder.
-  local left=$# prev=""
+  local left=$# prev="" ws_flag=0
   while [ "${left}" -gt 0 ]; do
     arg="$1"
     shift
     case "${prev}" in
       --workspace-root|--config-root)
+        [ "${prev}" = "--workspace-root" ] && ws_flag=1
         case "${arg}" in
           '') ;;
           -*) err "${prev} needs a folder; '${arg}' starts with '-' (for a folder of that name, write ./${arg})"; exit 64 ;;
@@ -209,6 +213,21 @@ main() {
   if [ -n "${PMO_PLATFORM_CONFIG_ROOT:-}" ]; then
     PMO_PLATFORM_CONFIG_ROOT="$(absolute_path "${PMO_PLATFORM_CONFIG_ROOT}")"
     export PMO_PLATFORM_CONFIG_ROOT
+  fi
+
+  # update.sh and doctor.sh read PMO_PLATFORM_WORKSPACE_ROOT; this script doesn't. Ignored in
+  # silence, a sandbox given by variables would be installed into ${HOME}/Claude, with the
+  # account's own skills as deploy targets. So stop, unless the flag decides or the variable
+  # names that default anyway.
+  local ws_var="${PMO_PLATFORM_WORKSPACE_ROOT:-}"
+  if [ -n "${ws_var}" ] && [ "${ws_flag}" -eq 0 ]; then
+    ws_var="$(absolute_path "${ws_var}")"
+    if [ "${ws_var%/}" != "${HOME}/Claude" ] && [ ! "${ws_var}" -ef "${HOME}/Claude" ]; then
+      err "PMO_PLATFORM_WORKSPACE_ROOT is set, but the installer takes its workspace root from the flag only."
+      err "To install into that folder, add: --workspace-root '${ws_var}'"
+      err "To install into ${HOME}/Claude, unset the variable."
+      exit 64
+    fi
   fi
 
   preflight
