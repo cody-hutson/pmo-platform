@@ -1422,10 +1422,14 @@ fx_verdict "[decoy:fresh-config] an install into an empty config root changes no
 fx_home env-update
 fx_config "${FX_CFG}" "${FX_APP}"
 fx_setup "${REPO_ROOT}"
+# The config is put back to its bare form after the setup, so that the update has keys to add and
+# starts the setup script for it. That call has to go through as well.
+fx_config "${FX_CFG}" "${FX_APP}"
 FX_ENV=("PMO_PLATFORM_CONFIG_ROOT=${FX_CFG}" "PMO_PLATFORM_WORKSPACE_ROOT=${FX_WS}")
 fx_out=$(fx_run "${UPDATE}"); fx_rc=$?
 fx_measure
 fx_ok=$(fx_sandboxed); [ "${FX_NAMED}" -gt 0 ] || fx_ok=0
+grep -qF "operator.toml reconciled." <<<"${fx_out}" || fx_ok=0
 fx_verdict "[decoy:env-update] an update with both roots in variables changes none of the account's files and deploys where its own config says" "${fx_ok}"
 
 # A relative root is read from the caller's folder. Code that gets this wrong sends the skills
@@ -1451,14 +1455,16 @@ fx_measure
 fx_ok=$(fx_sandboxed); { [ "${FX_NAMED}" -gt 0 ] && [ "${FX_STRAYED}" -eq 0 ]; } || fx_ok=0
 fx_verdict "[decoy:relative-root] an update with two relative root flags reads them from the caller's folder" "${fx_ok}"
 
-# The installer has a variable for the config root only, so that one is relative here.
+# The installer has a variable for the config root only, so that one is relative here. The
+# workspace variable names a third folder: with the flag given, the flag wins and nothing stops.
 fx_home rel-install
 fx_config "${FX_CFG}" "${FX_APP}"
-FX_ENV=("PMO_PLATFORM_CONFIG_ROOT=rel-install/config")
+FX_ENV=("PMO_PLATFORM_CONFIG_ROOT=rel-install/config" "PMO_PLATFORM_WORKSPACE_ROOT=rel-install/other")
 fx_out=$(cd "${FX}" && fx_run "${FX_SRC}/install.sh" --workspace-root rel-install/ws \
   --non-interactive); fx_rc=$?
 fx_measure
 fx_ok=$(fx_sandboxed); { [ "${FX_NAMED}" -gt 0 ] && [ "${FX_STRAYED}" -eq 0 ]; } || fx_ok=0
+[ ! -e "${FX}/rel-install/other" ] || fx_ok=0
 fx_verdict "[decoy:relative-root] an install with a relative flag and a relative variable reads them from the caller's folder" "${fx_ok}"
 
 # A root flag that lost its folder swallows the next option, so --dry-run becomes the workspace
@@ -1483,19 +1489,28 @@ for fx_script in update install; do
   fx_verdict "[refuse:missing-folder] ${fx_script}.sh given --workspace-root without a folder stops, changes none of the account's files and deploys no skill" "${fx_ok}"
 done
 
-# The installer has no variable for the workspace root, while update.sh and doctor.sh read one.
-# A caller who gives both roots as variables must not get an install into the account: the
-# script stops and names the flag.
-fx_home var-install
-fx_config "${FX_CFG}" "${FX_APP}"
-FX_ENV=("PMO_PLATFORM_CONFIG_ROOT=${FX_CFG}" "PMO_PLATFORM_WORKSPACE_ROOT=${FX_WS}")
-fx_out=$(fx_run "${REPO_ROOT}/install.sh" --non-interactive); fx_rc=$?
-fx_measure
-fx_ok=0
-[ "${fx_rc}" -eq 64 ] && [ "${FX_DELTA}" -eq 0 ] && [ "${FX_HOME_DELTA}" -eq 0 ] \
-  && [ ! -e "${FX_HOME}/Claude" ] && [ $((FX_OWN + FX_NAMED)) -eq 0 ] \
-  && grep -qF -- "--workspace-root '${FX_WS}'" <<<"${fx_out}" && fx_ok=1
-fx_verdict "[refuse:workspace-variable] install.sh given the workspace root only as a variable stops, changes none of the account's files and names the flag" "${fx_ok}"
+# An install has no variable for the workspace root, while update.sh and doctor.sh read one. A
+# caller who gives it as a variable must not get an install into the account: the script stops
+# and names the flag. That holds with and without a config root in a variable, and for the setup
+# script started directly. Without one, the advice has to name --config-root too, or following it
+# would still reach the application's own folder.
+for fx_case in "install.sh both" "install.sh workspace" "docs/scripts/setup-workspace.sh both"; do
+  fx_script="${fx_case% *}"
+  fx_home "var-$(basename "${fx_script}" .sh)-${fx_case##* }"
+  fx_config "${FX_CFG}" "${FX_APP}"
+  FX_ENV=("PMO_PLATFORM_WORKSPACE_ROOT=${FX_WS}")
+  [ "${fx_case##* }" = both ] && FX_ENV+=("PMO_PLATFORM_CONFIG_ROOT=${FX_CFG}")
+  fx_out=$(fx_run "${REPO_ROOT}/${fx_script}" --source-repo "${REPO_ROOT}" --non-interactive); fx_rc=$?
+  fx_measure
+  fx_ok=0
+  [ "${fx_rc}" -eq 64 ] && [ "${FX_DELTA}" -eq 0 ] && [ "${FX_HOME_DELTA}" -eq 0 ] \
+    && [ ! -e "${FX_HOME}/Claude" ] && [ $((FX_OWN + FX_NAMED)) -eq 0 ] \
+    && grep -qF -- "--workspace-root '${FX_WS}'" <<<"${fx_out}" && fx_ok=1
+  if [ "${fx_case##* }" = workspace ]; then
+    grep -qF -- "--config-root" <<<"${fx_out}" || fx_ok=0
+  fi
+  fx_verdict "[refuse:workspace-variable] ${fx_script##*/} given the workspace root only as a variable (${fx_case##* }) stops, changes none of the account's files and names the flag" "${fx_ok}"
+done
 
 # The ordinary case, which must not change. The account's config names a base that is not the
 # default place, so a skill landing there proves the config was read.

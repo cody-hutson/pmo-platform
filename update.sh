@@ -390,7 +390,10 @@ schema_migrate() {
 
   info "Reconciling — backfilling declared defaults, preserving operator-set values."
   local rec_rc=0
-  bash "${setup}" --reconcile-config --source-repo "${REPO_ROOT}" --config-root "${CONFIG_ROOT}" || rec_rc=$?
+  # --workspace-root is passed although this flow writes the config only: with the workspace
+  # root in PMO_PLATFORM_WORKSPACE_ROOT and no flag, the delegate stops.
+  bash "${setup}" --reconcile-config --source-repo "${REPO_ROOT}" --workspace-root "${WORKSPACE_ROOT}" \
+    --config-root "${CONFIG_ROOT}" || rec_rc=$?
 
   if [ "${rec_rc}" -eq 66 ]; then
     # The reserved code, finally emitted by something. A delivered key carries no
