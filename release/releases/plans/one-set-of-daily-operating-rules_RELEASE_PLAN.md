@@ -578,11 +578,63 @@ Three things the release note and the Stage 9 briefing say in plain words (comme
 
 ## Verification Evidence
 
-Filled from Stage 6 on.
+### Stage 6, at `229385bf8`
+
+| Check | Result |
+|---|---|
+| Each of the 15 files against the baseline plus the approved edits and the version line | 15 of 15 equal |
+| This plan's checks (`release/tools/verify-release-plan.sh`) | 61 pass, 0 fail, 0 error, 1 skipped; 4 rows need a reader at Stages 7 and 8 |
+| The guide against the text the operator approved | equal, 1,311 lines before and after |
+| The six packages against their sources | equal, and all 55 content digests match |
+| Process catalogue, document links, close keywords, file modes, workflow concurrency | pass |
+| Install regression suite | not run locally; read from the pull request's CI |
+
+Build record: comment 8294726195 on #10039. Stages 7 and 8 add theirs.
 
 ## Deployment Execution Log
 
 Filled at Stage 12.
+
+## Change Description
+
+### Outcome
+
+The files the PMO skills work from every day now give one answer to four questions: whether a tracker update is written first or approved first, when a skill may start another skill, what kind of document a chained draft is, and how many clarifying questions a skill may ask. Before this release, `OPERATIONS.md`, the workspace template, the standards and six skills gave different answers.
+
+### Issues resolved
+
+| # | Outcome (one line) | Status |
+|---|---|---|
+| #9265 | 75 edits in 15 files. Operational trackers are written and then confirmed; stakeholder documents and context files wait for approval. A skill starts another only under rules C1 to C7. A chained stakeholder draft is Document Tier 1. The cap is 5 questions everywhere | Built |
+
+### Key decisions
+
+- **The cap is 5 (operator, 2027-01-01).** It was 2 in the principal-standard checklist and 5 everywhere else. The checklist gets looser on the count alone.
+- **All 15 files that state the old rules are in (operator, 2027-01-01).** The card had named six. Three files that ship inside the changed skills would still have stated the old tracker rule.
+- **An action item can be logged before the operator sees it, in one case (operator, 2027-01-01).** Its details must be complete, and C7 must allow a chain to take it. The operator is told right after. This changes the rule of #237, under which an action item always came to the operator first. Every other action item still does.
+- **A chained stakeholder draft must be checked before the operator sees it.** `comms-writer`'s readiness check, which already runs on every draft, is that check. Nothing is sent without approval, as before.
+- **Version bump minor.** The six skills carry `v7.11`. The number binds when the version is claimed at Stage 12.
+
+### Reversibility
+
+**CHEAP, HIGH confidence.** One revert of the merge restores the text and the six packages, and the six skills are deployed again; no data is migrated. Tracker rows written in the meantime stay, and can be corrected by another update.
+
+### Downstream impact
+
+- **Operator, on transcripts:** some action items appear in the tracker first and in a confirmation right after, as above.
+- **Operator, with the Program Coordinator:** operational tracker updates are written first and then confirmed. They used to wait for approval.
+- **Deployment:** six skills are deployed again: `ppm-agent`, `tracker-manager`, `comms-writer`, `weekly-status-rollup`, `pmo-program-coordinator` and `pmo-portfolio-manager`.
+- **Installed workspaces:** the workspace file made from `core/CLAUDE.md.template` takes the new wording at the operator's next update, not at the merge.
+- **#7542, #7541 and #7543** edit `ppm-agent` and start after this merge. #7542's sixth criterion uses the class that this release settles; a notice is on #7542.
+- **Carried forward, one follow-up at Stage 13:** older wording near the changed lines that no edit here touches. Comment 8294726195 on #10039 lists it. In `core/standards/agent-handoff-framework.md`, one row still allows for a comms draft of Document Tier 2.
+
+### Cross-references
+
+- Milestone: `one-set-of-daily-operating-rules` (milestone 471), epic #9264
+- Design and its review: #10037 and #10038; § Scope names the comments
+- Decisions: comments 8292908655 and 8292955846 on #10037
+- Build record: #10039. Test and QA records: #10040 and #10041
+- User-facing release notes: written at Stage 13 under `release/releases/notes/`
 
 ## Issue References
 
