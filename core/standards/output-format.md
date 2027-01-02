@@ -174,7 +174,7 @@ When output includes artifacts intended for external systems (email drafts, Team
 
 ## File Output Rules
 
-Per CLAUDE.md write-first-speak-second principle:
+Per CLAUDE.md write-first-speak-second principle. Outside the staging area, a write to a Document Tier 1 or Tier 4 file is presented and approved before step 1:
 
 1. **Write to file first** — produce the artifact in the target location
 2. **Confirm write success** — verify the file was written
