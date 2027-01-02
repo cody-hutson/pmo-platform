@@ -637,8 +637,8 @@ The emission rides the existing § 8.7 `TRACKER_UPDATE` carrier — no new mecha
 **emits** the rollup; the composed `PORTFOLIO.md` write-back is staged by `weekly-status-rollup`
 Section 6 (human-in-the-loop) — PPM Agent **never** writes the rollup or `PORTFOLIO.md` itself.
 That limit is about this rollup only: a project's tracker updates and staged artifacts are written
-under `projects/`, by Document Tier. The evidence gate binds unchanged: a source value that is `[ASSUMPTION – CONFIRM]` is surfaced as a Section-5
-"Decisions needed" line, not emitted.
+under `projects/`, by Document Tier. The evidence gate binds unchanged: a source value that is
+`[ASSUMPTION – CONFIRM]` is surfaced as a Section-5 "Decisions needed" line, not emitted.
 
 ### 9. Proactive next steps
 
@@ -773,7 +773,7 @@ value. Status-quo guardrail-only enforcement lacked this gradient and proved unr
 | Section 4 (Items requiring your action) | `who_does: user` |
 | Section 5 (Decisions needed) | `decision_gate: <name>`, `who_does: user` |
 | Section 6 (Top risks) | Risk-linked entries with elevated urgency; `who_does: user` |
-| Section 8 (Tracker updates) | `target_skill: tracker-manager`, `who_does: auto` (C4 Tier-2 gate satisfied) |
+| Section 8 (Tracker updates) | `target_skill: tracker-manager`. Operational tracker: `who_does: auto` (C4 Tier-2 gate satisfied). RAID Log or another Document Tier 1 target: `who_does: user-then-agent` (C4: waits for approval) |
 | Section 8.5 (Artifact gaps) | `target_skill: artifact-generator` with `[ARTIFACT_GAP]` tag |
 | Section 9 (Proactive next steps) | Appropriate `target_skill` per the sub-section (9.1/9.3/9.5) |
 

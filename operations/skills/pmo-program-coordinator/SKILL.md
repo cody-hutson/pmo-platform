@@ -111,7 +111,7 @@ This skill's outputs are **mostly cheap to undo** by construction: the composed 
 - Mode 1 — a reconciliation adjudication where the tracker and carry-forward diverge (the recommendation about which is correct, or the flag that the operator must decide).
 - Mode 2 — a cross-tracker secondary effect that reaches a Document Tier 1 target (a Document Tier 2 one is written with the batch and confirmed).
 
-The skill-specialized tier vocabulary (CHEAP-dominant by construction, because a Document Tier 2 write can be corrected by another update; a Document Tier 1 write waits for the operator, whatever it costs to undo) and the reversibility-vs-confidence pairing live in [`references/composition-and-reversibility.md`](references/composition-and-reversibility.md) §2. Enforcement: pmo-qa-auditor **G4** FAILs any decision-class item missing a tier.
+The skill-specialized tier vocabulary (CHEAP-dominant by construction, because a Document Tier 2 write can be corrected by another update, or by the operator in the tracker itself where a closing state, such as a held meeting, allows no update; a Document Tier 1 write waits for the operator, whatever it costs to undo) and the reversibility-vs-confidence pairing live in [`references/composition-and-reversibility.md`](references/composition-and-reversibility.md) §2. Enforcement: pmo-qa-auditor **G4** FAILs any decision-class item missing a tier.
 
 ## Guardrails (Platform)
 

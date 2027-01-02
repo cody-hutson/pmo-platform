@@ -247,8 +247,8 @@ For each validated update, classify the target tracker:
   in CLAUDE.md): Queue for approval. Present in the change summary. Wait for
   user approval before writing.
 
-Then proceed to Step 4 (the current Step 3 — Present) for the approval-required
-updates only. Auto-write updates are executed in Step 5 (the current Step 4 — Execute)
+Then proceed to Step 4 (Present for Approval) for the approval-required
+updates only. Auto-write updates are executed in Step 5 (Execute Changes)
 without waiting for approval.
 
 ### Step 4: Present for Approval
@@ -417,6 +417,8 @@ entry_count: <recomputed count of active entries>
 staleness_threshold_days: 14 # default per frontmatter-schema.md § Category 2
 ```
 
+- **A block added for the first time is confirmed.** When the tracker had no block, name the added
+  block in the confirmation of that write. A routine refresh needs no mention.
 - **Volatile vs. identity fields.** `last_evidence_date`, `entry_count`, and `lifecycle_state`
   are **recomputed/refreshed on every write**; the identity fields (`type`, `managed_by`,
   `domain`, `trust_category`, `staleness_threshold_days`, plus the birth-stamped `file_format` /
@@ -640,7 +642,7 @@ artifacts. Key trackers:
 - Entries: TR-### with date, meeting type, project, participants, tags, 3-sentence summary, file path
 - **Auto-write:** Register entries are added when the File Router processes a transcript.
   The register entry itself is auto-written, and so are any carry-forward tracker updates
-  triggered by the transcript content. Only Document Tier 1 changes wait for approval.
+  triggered by the transcript content. Only Document Tier 1 changes, and chained writes outside `cascade_scope`, wait for approval.
 
 ### RAID Log
 - File: `[Project]_RAID_Log.csv`

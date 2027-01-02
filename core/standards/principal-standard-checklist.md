@@ -239,7 +239,7 @@ For the operational 4-tier vocabulary (CHEAP / MODERATE / EXPENSIVE / IRREVERSIB
 - User faces a decision, not a question; if there's a question, the answer is proposed
 
 ### Observable FAIL Behaviors
-- Multiple clarifying questions are posed (more than 5, or the user is asked to resolve ambiguity)
+- Multiple clarifying questions are posed (more than 5, or the user is asked to settle something the agent should resolve)
 - Output floats open items without a path to closure
 - A decision is requested without a recommendation (e.g., "Should we do A or B?")
 - Follow-up work is vague (e.g., "We should align with the team")
@@ -250,7 +250,7 @@ For the operational 4-tier vocabulary (CHEAP / MODERATE / EXPENSIVE / IRREVERSIB
 - For each open loop, is there a proposed action and owner?
 - Is the user presented with a recommendation, or asked to choose?
 - If output has 0–5 clarifying questions, none about something the agent should resolve, AND every loop has a closure path → **PASS**
-- If there are >5 questions, or if the user is asked to resolve ambiguity, or if any loop is open → **FAIL**
+- If there are >5 questions, or if the user is asked to settle something the agent should resolve, or if any loop is open → **FAIL**
 
 ---
 
