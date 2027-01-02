@@ -333,7 +333,7 @@ T3 carries two riders into the design: name the seam it extends (the existing C4
 
 ### Per-Issue Verification
 
-Cap 5. The command rows are built from the design's check table (comments 8291881815 and 8292225618 on #10037). Each was run on the baseline and on a copy with all 75 edits; "expected" and "at `7527a5051`" are those two readings. A row marked "guard" or "control" passes before and after: it must not go red, and proves nothing alone. Line numbers are the baseline's and move by a few lines.
+Cap 5. The command rows are built from the design's check table (comments 8291881815 and 8292225618 on #10037). Each was run on the baseline and on a copy with all 75 edits; "expected" and "at `7527a5051`" are those two readings. A row marked "guard" or "control" passes before and after: it must not go red, and proves nothing alone. Line numbers are the baseline's and move by a few lines. The rows that carry a second reading, at `619ed6bd5`, were added after the first round of testing: each was red at the baseline or at that commit, and passes with the corrections.
 
 | Issue | AC | Verification Method | Expected Result | At `7527a5051` | Role |
 |---|---|---|---|---|---|
@@ -393,9 +393,26 @@ Cap 5. The command rows are built from the design's check table (comments 829188
 | #9265 | AC-1gg | `grep -c -F -e 'presents Document Tier 1 updates to the user for approval before writing' core/schemas/agent-processing-contracts.md` at least 1 | at least 1 | 0 | red today |
 | #9265 | AC-1hh | `grep -c -F -e 'approval-gated tracker writes' operations/skills/pmo-portfolio-manager/SKILL.md` expect 0 | 0 | 1 | red today |
 | #9265 | AC-1ii | `grep -c -F -e 'harder to undo than an operational tracker write' operations/skills/pmo-portfolio-manager/SKILL.md` at least 1 | at least 1 | 0 | red today |
-| #9265 | AC-1 read | `grep -c -F 'Document Tier 2' core/governance/OPERATIONS.md` at least 1 [READER-GRADED — guide 46, 230, 382, 1019, 1062 to 1064, 1117 to 1139; the charter template's Document Tier 2 section, 272 and 280; `ppm-agent` 231 to 244 and 396 to 402; `tracker-manager` 4, 22 to 26, 65 to 68, 239 to 292, 641 to 644, 734 to 764; `weekly-status-rollup` 138 to 147; the coordinator 20 to 25, 50 to 75, 106 to 138 and its reference file 8 to 28; the contracts file 104 to 116; `pmo-portfolio-manager` 136] | Every sentence says that an operational tracker update is written without waiting and then confirmed, and that Document Tier 1 changes wait. Every reason given for "cheap to undo" is true for a write nobody approved first | they disagree | red today |
-| #9265 | AC-2 read | `grep -c -F 'Skill Chaining Protocol' core/governance/OPERATIONS.md` at least 1 [READER-GRADED — guide 106 to 164, 287, 289, 1117 to 1139; `ppm-agent` 231 to 243, its follow-up tags, § 8.8 and § 10] | Both files say that a skill starts another only under C1 to C7, say the same about a tag C7 takes, and § 8.8 limits "never writes" to the rollup and `PORTFOLIO.md` | they disagree | red today |
-| #9265 | AC-4 read | `grep -c -F 'Document Tier 1' operations/skills/comms-writer/SKILL.md` at least 1 [READER-GRADED — guide 119, 122, 127; `comms-writer` 97, 504 to 506, 950 to 965; `ppm-agent` 710] | The draft is Document Tier 1 everywhere, the chain may produce it, and only the operator's approval sends it | they disagree | red today |
+| #9265 | AC-1jj | `grep -c -F -e 'All other folders require user approval.' core/CLAUDE.md.template` expect 0 | 0 | 1; 0 at `619ed6bd5` | red today |
+| #9265 | AC-1kk | `grep -c -F -e 'NOT auto-logged)** ' -e "never auto-logged** on the operator's behalf." -e 'NEVER auto-logged** (the Action-Triage stage)' -e 'are never auto-logged.**' core/governance/OPERATIONS.md` expect 0 | 0 | 4; 0 at `619ed6bd5` | red today |
+| #9265 | AC-1ll | `grep -c -F -e 'NEVER auto-logged** (the Action-Triage stage)' -e 'action items surface for triage and are never' operations/skills/ppm-agent/SKILL.md` expect 0 | 0 | 2; 0 at `619ed6bd5` | red today |
+| #9265 | AC-1mm | `grep -c -F -e 'Only Document Tier 1 changes wait for approval' operations/skills/tracker-manager/SKILL.md` expect 0 | 0 | 0; 1 at `619ed6bd5` | red at `619ed6bd5` |
+| #9265 | AC-1nn | `grep -c -F -e 'Only Document Tier 1 changes, and chained writes outside' operations/skills/tracker-manager/SKILL.md` at least 1 | at least 1 | 0; 0 at `619ed6bd5` | red today |
+| #9265 | AC-1oo | `grep -c -F -e 'the current Step 3' -e 'the current Step 4' operations/skills/tracker-manager/SKILL.md` expect 0 | 0 | 2; 2 at `619ed6bd5` | red today |
+| #9265 | AC-1pp | `grep -c -F -e 'C4 Tier-2 gate satisfied) ' operations/skills/ppm-agent/SKILL.md` expect 0 | 0 | 1; 1 at `619ed6bd5` | red today |
+| #9265 | AC-1qq | `grep -c -F -e 'RAID Log or another Document Tier 1 target:' operations/skills/ppm-agent/SKILL.md` at least 1 | at least 1 | 0; 0 at `619ed6bd5` | red today |
+| #9265 | AC-1rr | `grep -c -F -e 'in the tracker itself where a closing state' operations/skills/pmo-program-coordinator/SKILL.md` at least 1 | at least 1 | 0; 0 at `619ed6bd5` | red today |
+| #9265 | AC-1ss | `grep -c -F -e 'in the tracker itself where a closing state' operations/skills/pmo-program-coordinator/references/composition-and-reversibility.md` at least 2 | at least 2 | 0; 0 at `619ed6bd5` | red today |
+| #9265 | AC-1tt | `grep -c -F -e 'PORTFOLIO.md, SESSION_STATE.md, RELEASE_PROTOCOL.md)' core/CLAUDE.md.template` expect 0 | 0 | 1; 1 at `619ed6bd5` | red today |
+| #9265 | AC-1uu | `grep -c -F -e 'A block added for the first time is confirmed.' operations/skills/tracker-manager/SKILL.md` at least 1 | at least 1 | 0; 0 at `619ed6bd5` | red today |
+| #9265 | AC-2f | `grep -c -F -e 'One route is exempt: any skill may start' core/governance/OPERATIONS.md` at least 1 | at least 1 | 0; 0 at `619ed6bd5` | red today |
+| #9265 | AC-2g | `grep -c -F -e 'the exempt improvement route above is the one exception' -e 'or to log a platform improvement (§ Continuous Improvement Protocol); otherwise' core/governance/OPERATIONS.md` at least 2 | at least 2 | 0; 0 at `619ed6bd5` | red today |
+| #9265 | AC-3j | `grep -c -F -e 'the user is asked to resolve ambiguity' core/standards/principal-standard-checklist.md` expect 0 | 0 | 2; 2 at `619ed6bd5` | red today |
+| #9265 | AC-3k | `grep -c -F -e 'asked to settle something the agent should resolve' core/standards/principal-standard-checklist.md` at least 2 | at least 2 | 0; 0 at `619ed6bd5` | red today |
+| #9265 | AC-1 | `grep -c -F 'Document Tier 2' core/governance/OPERATIONS.md` at least 1 [READER-GRADED — guide 46, 230, 382, 1019, 1062 to 1064, 1117 to 1139; the charter template's Document Tier 2 section, 272 and 280; `ppm-agent` 231 to 244 and 396 to 402; `tracker-manager` 4, 22 to 26, 65 to 68, 239 to 292, 641 to 644, 734 to 764; `weekly-status-rollup` 138 to 147; the coordinator 20 to 25, 50 to 75, 106 to 138 and its reference file 8 to 28; the contracts file 104 to 116; `pmo-portfolio-manager` 136] | The four files contain zero mutually contradictory Document Tier 2 write-authorization clauses. Every sentence says that an operational tracker update is written without waiting and then confirmed, and that Document Tier 1 changes wait. Every reason given for "cheap to undo" is true for a write nobody approved first | they disagree | red today |
+| #9265 | AC-2 | `grep -c -F 'Skill Chaining Protocol' core/governance/OPERATIONS.md` at least 1 [READER-GRADED — guide 106 to 164, 287, 289, 1117 to 1139; `ppm-agent` 231 to 243, its follow-up tags, § 8.8 and § 10] | `OPERATIONS.md` and `ppm-agent` state one coherent skill-chaining rule. Both say that a skill starts another only under C1 to C7, with the improvement route as the one exception that the guide names, say the same about a tag C7 takes, and § 8.8 limits "never writes" to the rollup and `PORTFOLIO.md` | they disagree | red today |
+| #9265 | AC-3 | `grep -c -F -e 'clarifying questions' core/standards/principal-standard-checklist.md` at least 1 [READER-GRADED — the pipeline described under this table, run by hand over the six files] | All six files declare the exact same integer clarifying-question threshold: the pipeline prints one value, 5 | it prints 2 and 5 | red today |
+| #9265 | AC-4 | `grep -c -F 'Document Tier 1' operations/skills/comms-writer/SKILL.md` at least 1 [READER-GRADED — guide 119, 122, 127; `comms-writer` 97, 504 to 506, 950 to 965; `ppm-agent` 714] | `comms-writer` classifies chained stakeholder drafts as Document Tier 1, and so does every other file, the chain may produce it, and only the operator's approval sends it | they disagree | red today |
 | #9265 | AC-5 | `grep -c -F 'cascade_scope' operations/skills/comms-writer/SKILL.md` at least 1 [READER-GRADED — the fixture walkthrough, run at Stage 7, graded against fail rows F1 to F9] | No fail row fires: the tracker write followed the one rule, at most 5 questions, the risk waited for approval, the draft was Document Tier 1 and not sent, and no two instructions disagreed | not run | red today |
 
 `ac_baseline: { #9265: 5, read_at: 7527a5051462f5a1291eb55506ed0790d5feb6b9 }`
@@ -413,6 +430,8 @@ Cap 5. The command rows are built from the design's check table (comments 829188
 - Every check on the pull request is green, not only the required ones. Full suites run on CI only.
 
 ### AC5 Walkthrough Method
+
+**Changed at Stage 7 (DEV-6).** Step 2 is not run. The three skills are installed into the sandbox from the packages that this branch builds, and the deploy script is not used. The rest of the method stands.
 
 **Verdict: a direct run of the deploy script can be shown, by line, to stay inside a sandbox.** #9674 is about update and install runs. This method uses neither, so it doesn't wait for #9674.
 
@@ -575,6 +594,9 @@ Three things the release note and the Stage 9 briefing say in plain words (comme
 | DEV-3 | 5 | Six files became fifteen and M became L. Three files that ship inside the changed skills still stated the old tracker rule, so the fifth criterion could not pass with six | Operator, the same answer |
 | DEV-4 | 5 | Guide edits 8 to 11 loosen the rule of #237 that action items are never logged without the operator. The design and the review had not named that rule; the operator knew it before approving | Operator, 2027-01-01, comment 8292955846 on #10037 |
 | DEV-5 | 5 | The design took one amendment after the independent review, and a second with seven small fixes | Hub, comments 8291881815 and 8292225618 on #10037 |
+| DEV-6 | 7 | The walkthrough installs the three skills from this branch's built packages, not with the deploy script. #9674, which is about such runs staying in their sandbox, is still open. The packages hold the same skill and shared files, so the criterion's wording is met; the walkthrough shows nothing about the script | Hub; Stage 7 agreed, comment 8295683442 on #10040 |
+| DEV-7 | 7 | One fix round after the first test: fourteen corrections in seven of the fifteen files, and sixteen new check rows with the plain rows `AC-1` to `AC-4` | Hub, on findings F-01 to F-06 and F-09 to F-12 in the same comment. The three in the guide are the operator's |
+| DEV-8 | 7 | The session handoff leaves the template's list of files that need an issue and a plan for every change (F-10). Criterion 1 asks for it, and the operator settled the direction on 2026-09-10 on #6624. That card keeps `PORTFOLIO.md` and the rest | Hub, on the operator's ruling |
 
 ## Verification Evidence
 
@@ -589,7 +611,18 @@ Three things the release note and the Stage 9 briefing say in plain words (comme
 | Process catalogue, document links, close keywords, file modes, workflow concurrency | pass |
 | Install regression suite | not run locally; read from the pull request's CI |
 
-Build record: comment 8294726195 on #10039. Stages 7 and 8 add theirs.
+Build record: comment 8294726195 on #10039.
+
+### Stage 7, first round, at `619ed6bd5`
+
+| What | Result |
+|---|---|
+| Pull request checks | all 66 green; install regression suite on macOS: 1,317 passed, 0 failed, 1 skipped |
+| Old sentences put back, one at a time | 70 of 70 turn a check red in place of the new text, 63 of 70 beside it |
+| Criteria | 3 and 4 pass; 1, 2 and 5 are partly met |
+| Verdict | sent back for one fix round: comment 8295683442 on #10040 |
+
+**Fix round 1:** decisions in comment 8296292289 on #10040. The operator applied three edits to `OPERATIONS.md`; eleven more are in six files, and three packages are rebuilt. Every new check row for a correction was red at `619ed6bd5`. The second round of Stage 7, and Stage 8, add their results here.
 
 ## Deployment Execution Log
 
@@ -605,7 +638,7 @@ The files the PMO skills work from every day now give one answer to four questio
 
 | # | Outcome (one line) | Status |
 |---|---|---|
-| #9265 | 75 edits in 15 files. Operational trackers are written and then confirmed; stakeholder documents and context files wait for approval. A skill starts another only under rules C1 to C7. A chained stakeholder draft is Document Tier 1. The cap is 5 questions everywhere | Built |
+| #9265 | 75 edits in 15 files, and 14 corrections after the first test. Operational trackers are written and then confirmed; stakeholder documents and context files wait for approval. A skill starts another only under rules C1 to C7, except to log a platform improvement. A chained stakeholder draft is Document Tier 1. The cap is 5 questions everywhere | Built |
 
 ### Key decisions
 
@@ -613,6 +646,7 @@ The files the PMO skills work from every day now give one answer to four questio
 - **All 15 files that state the old rules are in (operator, 2027-01-01).** The card had named six. Three files that ship inside the changed skills would still have stated the old tracker rule.
 - **An action item can be logged before the operator sees it, in one case (operator, 2027-01-01).** Its details must be complete, and C7 must allow a chain to take it. The operator is told right after. This changes the rule of #237, under which an action item always came to the operator first. Every other action item still does.
 - **A chained stakeholder draft must be checked before the operator sees it.** `comms-writer`'s readiness check, which already runs on every draft, is that check. Nothing is sent without approval, as before.
+- **The session handoff is no longer on the list of files that need an issue and a plan for every change (ruling of 2026-09-10 on #6624).** The same file said to update it at the end of every session.
 - **Version bump minor.** The six skills carry `v7.11`. The number binds when the version is claimed at Stage 12.
 
 ### Reversibility
