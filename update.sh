@@ -62,9 +62,10 @@ FORCE_REGEN=0
 SURFACES_ONLY=0
 # Set to 1 only when --workspace-root is passed explicitly (#611, R-A). The
 # default WORKSPACE_ROOT (~/Claude) is the workspace tree, a DIFFERENT root than
-# the deploy targets (~/.claude); so the Phase-5 deploy root is bridged from
-# --workspace-root only when the operator explicitly sandboxes — never from the
-# default — keeping a no-flag update byte-identical to pre-#611 behavior.
+# the deploy targets (~/.claude); so the Phase-5 deploy root is never bridged from
+# the default, keeping a no-flag update byte-identical to pre-#611 behavior. A
+# workspace root from PMO_PLATFORM_WORKSPACE_ROOT leaves this at 0 and is bridged
+# only beside a config root of the run's own; see redeploy_skills.
 WORKSPACE_ROOT_EXPLICIT=0
 
 # --- Phase 1b result: the canonical [PMO_PLATFORM_ROOT] value and the tier that supplied
@@ -116,6 +117,25 @@ info() { printf 'INFO: %s\n' "$*" >&2; }
 warn() { printf 'WARN: %s\n' "$*" >&2; }
 err()  { printf 'ERROR: %s\n' "$*" >&2; }
 
+# The path, counted from the caller's folder when it is relative.
+absolute_path() {
+  case "$1" in
+    /*) printf '%s\n' "$1" ;;
+    *)  printf '%s\n' "${PWD}/$1" ;;
+  esac
+}
+
+# require_folder <flag> <value>: stops when the value starts with "-". The folder was left out
+# and the next option taken for it; made absolute, that name would pass for a folder.
+require_folder() {
+  case "$2" in
+    -*) err "$1 needs a folder; '$2' starts with '-' (for a folder of that name, write ./$2)"; exit 1 ;;
+  esac
+}
+
+# True when both paths name one folder, however each is spelled.
+same_folder() { [ "$1" = "$2" ] || [ "$1" -ef "$2" ]; }
+
 usage() {
   cat <<'USAGE'
 Usage: ./update.sh [OPTIONS]
@@ -141,13 +161,16 @@ Options:
                         --deploy CANNOT refresh a composition surface; this flag
                         (or a full ./update.sh) is the only path that can.
   --config-root PATH    Root for operator config reads/writes (default:
-                        ${HOME}/.config/pmo-platform; or PMO_PLATFORM_CONFIG_ROOT env var)
+                        ${HOME}/.config/pmo-platform; or PMO_PLATFORM_CONFIG_ROOT env var).
+                        The Phase 5 deploy reads the Cowork install path from it.
   --workspace-root PATH Workspace root for managed-section regen targets +
                         backup directory (default: ${HOME}/Claude; or
                         PMO_PLATFORM_WORKSPACE_ROOT env var). When passed
                         explicitly, also used as the Phase 5 deploy-target root
-                        (skills land under PATH/.claude/skills) so a sandboxed
-                        update redirects skill redeploy too.
+                        (skills land under PATH/.claude/skills). The env var
+                        does that only beside a config root of the run's own.
+                        To sandbox an update, redirect both roots. A relative
+                        PATH, in either, counts from the current folder.
   --help                Show this help
 
 Exit codes:
@@ -184,14 +207,21 @@ while [ $# -gt 0 ]; do
     --surfaces-only) SURFACES_ONLY=1; shift ;;
     --config-root)
       if [ -z "${2:-}" ]; then err "--config-root requires PATH"; exit 1; fi
+      require_folder "$1" "$2"
       CONFIG_ROOT="$2"; shift 2 ;;
     --workspace-root)
       if [ -z "${2:-}" ]; then err "--workspace-root requires PATH"; exit 1; fi
+      require_folder "$1" "$2"
       WORKSPACE_ROOT="$2"; WORKSPACE_ROOT_EXPLICIT=1; shift 2 ;;
     --help|-h)       usage; exit 0 ;;
     *)               err "Unknown option: $1"; usage; exit 1 ;;
   esac
 done
+
+# Make both roots absolute, whether a flag or a variable gave them, before anything uses
+# them. The Phase 5 deploy runs from the clone, where a relative one names another folder.
+CONFIG_ROOT="$(absolute_path "${CONFIG_ROOT}")"
+WORKSPACE_ROOT="$(absolute_path "${WORKSPACE_ROOT}")"
 
 # Resolve derived paths now that flags have been parsed.
 OPERATOR_TOML="${CONFIG_ROOT}/operator.toml"
@@ -360,7 +390,10 @@ schema_migrate() {
 
   info "Reconciling — backfilling declared defaults, preserving operator-set values."
   local rec_rc=0
-  bash "${setup}" --reconcile-config --source-repo "${REPO_ROOT}" --config-root "${CONFIG_ROOT}" || rec_rc=$?
+  # --workspace-root is passed although this flow writes the config only: with the workspace
+  # root in PMO_PLATFORM_WORKSPACE_ROOT and no flag, the delegate stops.
+  bash "${setup}" --reconcile-config --source-repo "${REPO_ROOT}" --workspace-root "${WORKSPACE_ROOT}" \
+    --config-root "${CONFIG_ROOT}" || rec_rc=$?
 
   if [ "${rec_rc}" -eq 66 ]; then
     # The reserved code, finally emitted by something. A delivered key carries no
@@ -815,14 +848,36 @@ redeploy_skills() {
   fi
   # Bridge --workspace-root to the deploy root (#611, R-A). phase_deploy_skills
   # invokes deploy.sh as a subprocess, which derives its targets from
-  # PMO_PLATFORM_DEPLOY_ROOT (env-inherited). Export it ONLY when the operator
-  # passed --workspace-root explicitly: the default WORKSPACE_ROOT is the
+  # PMO_PLATFORM_DEPLOY_ROOT (env-inherited). The default WORKSPACE_ROOT is the
   # ~/Claude workspace tree (a different root than the ~/.claude deploy targets),
   # so a no-flag update must NOT redirect deploy — that keeps it byte-identical
-  # to pre-#611 behavior.
+  # to pre-#611 behavior. It is exported in two cases:
+  #   - --workspace-root was passed;
+  #   - PMO_PLATFORM_WORKSPACE_ROOT names a folder other than the default, and the
+  #     run has a config root of its own. Both roots redirected is a sandbox, however
+  #     each was given. That variable alone moves no deploy: it may be kept set for a
+  #     workspace whose skills belong in ~/.claude. A deploy root that the caller
+  #     gave by its own variable is kept.
   if [ "${WORKSPACE_ROOT_EXPLICIT}" -eq 1 ]; then
     export PMO_PLATFORM_DEPLOY_ROOT="${WORKSPACE_ROOT}"
     info "Phase 5 deploy root set from --workspace-root: ${WORKSPACE_ROOT}"
+  elif [ -n "${PMO_PLATFORM_WORKSPACE_ROOT:-}" ] && [ -z "${PMO_PLATFORM_DEPLOY_ROOT:-}" ] \
+       && ! same_folder "${WORKSPACE_ROOT}" "${HOME}/Claude" \
+       && ! same_folder "${CONFIG_ROOT}" "${HOME}/.config/pmo-platform"; then
+    export PMO_PLATFORM_DEPLOY_ROOT="${WORKSPACE_ROOT}"
+    info "Phase 5 deploy root set from PMO_PLATFORM_WORKSPACE_ROOT: ${WORKSPACE_ROOT}"
+  fi
+  # Hand the run's config root to the deploy too. deploy.sh takes
+  # [paths].cowork_install_path from PMO_PLATFORM_CONFIG_ROOT, else from the account's
+  # own config, so a redirected update that kept its config root to itself still wrote to
+  # the install path the ACCOUNT's config names. Handed on only when it differs from what
+  # deploy.sh would read by itself, so a no-flag update is unchanged. Set for that one
+  # call, in the subshell below, and not exported: lib-instance-path.sh, which later
+  # phases source, acts on a set PMO_PLATFORM_CONFIG_ROOT itself.
+  local deploy_config_root=""
+  if [ "${CONFIG_ROOT}" != "${DEFAULT_CONFIG_ROOT}" ]; then
+    deploy_config_root="${CONFIG_ROOT}"
+    info "Phase 5 deploy config root: ${deploy_config_root}"
   fi
   # shellcheck disable=SC1090
   source "${orchestrate_lib}"
@@ -864,7 +919,12 @@ redeploy_skills() {
   # then re-emit it so nothing is swallowed.
   local deploy_out; deploy_out="$(mktemp -t update-phase5.XXXXXX)"
   local rc=0
-  phase_deploy_skills >"${deploy_out}" || rc=$?
+  (
+    if [ -n "${deploy_config_root}" ]; then
+      export PMO_PLATFORM_CONFIG_ROOT="${deploy_config_root}"
+    fi
+    phase_deploy_skills
+  ) >"${deploy_out}" || rc=$?
   # Re-emit the captured deploy log so the operator still sees it (stdout).
   cat "${deploy_out}"
   if [ "${rc}" -ne 0 ]; then

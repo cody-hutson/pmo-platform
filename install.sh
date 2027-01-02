@@ -35,6 +35,14 @@ readonly MANIFEST_FILE="${REPO_ROOT}/core/deploy/composition-surface-manifest.sh
 err()  { printf 'ERROR: %s\n' "$*" >&2; }
 info() { printf 'INFO: %s\n' "$*" >&2; }
 
+# The path, counted from the caller's folder when it is relative.
+absolute_path() {
+  case "$1" in
+    /*) printf '%s\n' "$1" ;;
+    *)  printf '%s\n' "${PWD}/$1" ;;
+  esac
+}
+
 usage() {
   cat <<'USAGE'
 Usage: ./install.sh [OPTIONS]
@@ -56,13 +64,18 @@ Options:
   --workspace-root PATH Workspace destination (default: ${HOME}/Claude).
                         Forwarded to setup-workspace.sh, AND used as the
                         deploy-target root for Phase 2 (skills land under
-                        PATH/.claude/skills instead of the live ~), so a
-                        sandboxed install redirects every write.
+                        PATH/.claude/skills instead of the live ~). To
+                        sandbox an install, redirect both roots. A relative
+                        PATH, in either, counts from the current folder.
+                        There is no variable for this one: if
+                        PMO_PLATFORM_WORKSPACE_ROOT names another folder and the
+                        flag is missing, the install stops.
   --config-root PATH    Root for operator config writes (default:
                         ${HOME}/.config/pmo-platform; or PMO_PLATFORM_CONFIG_ROOT
                         env var). Used by integration tests + sandboxed dry-runs
                         to isolate from operator state. Forwarded to
-                        setup-workspace.sh.
+                        setup-workspace.sh, AND read by Phase 2 for the
+                        Cowork install path.
   --help                Show this help and exit.
 
 Any other options are forwarded to docs/scripts/setup-workspace.sh.
@@ -119,11 +132,20 @@ phase_workspace_bootstrap() {
 }
 
 # --- Phase 2: skill deployment (closes QA F5) ---
+# $1: the config root to hand to deploy.sh, or empty. Set for this one call, in a
+# subshell, so nothing else in the run sees it.
 phase_skill_deploy() {
+  local config_root="${1:-}"
   info "Phase 2: skill deployment (core/deploy/deploy.sh --deploy)"
   # shellcheck disable=SC1090
   source "${ORCHESTRATE_LIB}"
-  phase_deploy_skills
+  (
+    if [ -n "${config_root}" ]; then
+      info "Phase 2 deploy config root: ${config_root}"
+      export PMO_PLATFORM_CONFIG_ROOT="${config_root}"
+    fi
+    phase_deploy_skills
+  )
 }
 
 # --- people-roster scaffold (#2040) ---
@@ -166,6 +188,32 @@ main() {
     esac
   done
 
+  # Make both roots absolute before any phase reads them. The Phase 2 deploy runs from the
+  # clone, where a relative one names another folder. An empty value stays empty, so that
+  # setup-workspace.sh refuses it as before. A value that starts with "-" is refused here: the
+  # folder was left out and the next option taken for it, and made absolute that name would
+  # pass for a folder.
+  local left=$# prev=""
+  while [ "${left}" -gt 0 ]; do
+    arg="$1"
+    shift
+    case "${prev}" in
+      --workspace-root|--config-root)
+        case "${arg}" in
+          '') ;;
+          -*) err "${prev} needs a folder; '${arg}' starts with '-' (for a folder of that name, write ./${arg})"; exit 64 ;;
+          *)  arg="$(absolute_path "${arg}")" ;;
+        esac ;;
+    esac
+    set -- "$@" "${arg}"
+    prev="${arg}"
+    left=$((left - 1))
+  done
+  if [ -n "${PMO_PLATFORM_CONFIG_ROOT:-}" ]; then
+    PMO_PLATFORM_CONFIG_ROOT="$(absolute_path "${PMO_PLATFORM_CONFIG_ROOT}")"
+    export PMO_PLATFORM_CONFIG_ROOT
+  fi
+
   preflight
   phase_workspace_bootstrap "$@"
 
@@ -185,11 +233,17 @@ main() {
   # <PATH>/.claude/skills, never the live ~. Exported ONLY when the flag is
   # present; absent it, deploy.sh's $HOME default applies (byte-identical to the
   # normal install). Last occurrence wins (matches getopt-style override).
-  local ws_root="" prev=""
+  # --config-root is picked up here as well, because deploy.sh takes
+  # [paths].cowork_install_path from that root. It is handed to phase_skill_deploy and
+  # not exported: the roster scaffold below sources lib-instance-path.sh, which acts on
+  # a set PMO_PLATFORM_CONFIG_ROOT itself. Given by variable, deploy.sh inherits it.
+  local ws_root="" cfg_root=""
+  prev=""
   for arg in "$@"; do
-    if [ "${prev}" = "--workspace-root" ]; then
-      ws_root="${arg}"
-    fi
+    case "${prev}" in
+      --workspace-root) ws_root="${arg}" ;;
+      --config-root)    cfg_root="${arg}" ;;
+    esac
     prev="${arg}"
   done
   if [ -n "${ws_root}" ]; then
@@ -200,7 +254,7 @@ main() {
   # Idempotent roster scaffold (no-op if Phase 1 already created it; never clobbers).
   scaffold_roster "${ws_root}"
 
-  phase_skill_deploy
+  phase_skill_deploy "${cfg_root}"
 
   printf '\n' >&2
   printf '======================================================================\n' >&2

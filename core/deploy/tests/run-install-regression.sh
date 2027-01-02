@@ -58,15 +58,24 @@
 #   but one. That suppresses the annotation only: the stdout and summary lines
 #   still print.
 #
-# SANDBOX (R-8, HARD): each member redirects every install/update/deploy
-# invocation into a `mktemp -d` sandbox by passing redirected roots
-# (--workspace-root, --config-root; update.sh derives PMO_PLATFORM_DEPLOY_ROOT
-# from the former). That is the PREVENTIVE half, and it is a member-authoring
-# contract, not an interlock. The DETECTIVE half is a member's own before/after
-# manifest of the live install's .claude/skills. This runner exports
+# SANDBOX (R-8, HARD): each member keeps every install/update/deploy invocation in
+# a `mktemp -d` sandbox. A deploy has two targets, so a member whose install or
+# update reaches the deploy passes BOTH roots. The workspace root redirects the
+# skills folder (update.sh and install.sh derive PMO_PLATFORM_DEPLOY_ROOT from it).
+# The config root decides the Cowork install base: both scripts hand it to the
+# deploy, which reads [paths].cowork_install_path there. Two members start the
+# deploy itself with a fixture HOME and no config root (test_deploy_sandbox.sh,
+# test_deploy_detection_honesty.sh); it then reads the fixture home's config. So
+# that no root variable the caller exported reaches a member, this runner clears all
+# three for each one. A member started by itself has no such protection. That is the
+# PREVENTIVE half, and it is a member-authoring contract. One part has a guard: a
+# deploy with both roots redirected leaves alone the application folder of the home
+# it runs under. The DETECTIVE half is a member's own before/after manifest of the
+# live install's .claude/skills and, in test_upgrade_config_durability.sh's R-8b, of
+# the install bases a deploy can fall back to for that home. This runner exports
 # PMO_REGRESSION_LIVE_HOME — the account home, unless the caller already set it.
-# A member that pins its proof to that subject (test_upgrade_config_durability.sh's
-# R-8) keeps asserting under a caller-applied HOME override; a member whose proof
+# A member that pins its proof to that subject (that suite's R-8 and R-8b) keeps
+# asserting under a caller-applied HOME override; a member whose proof
 # still derives its subject from $HOME compares an empty subject with itself
 # under such an override. This runner stays ONE self-contained file (it sources
 # nothing): the CI precision probe copies it alone into a stripped tree.
@@ -159,11 +168,15 @@ fi
 # ── REGRESSION_MEMBERS — single source of truth for the deploy-test subset ──
 # The install/onboarding/update family. Mirrors the HARNESS_LIST / *_SKILLS
 # array-as-single-source convention. Add a member here to enroll it.
+# The first place is fixed. test_upgrade_config_durability.sh records the live install when it
+# starts and proves that nothing changed it by the time it ends. A member that runs a real
+# deploy ahead of it could write the live install first: the change would be in that record and
+# read as untouched. So it runs before every other member. It says nothing about later ones.
 REGRESSION_MEMBERS=(
+  "test_upgrade_config_durability.sh"      # NON-dry-run real-content-delta upgrade durability (#706)
   "test_sandbox_roots.sh"                  # --dry-run plumbing: CLI/env-var root precedence
   "test_install_end_to_end.sh"             # full real install + dry-run update no-op
   "test_deploy_sandbox.sh"                 # PMO_PLATFORM_DEPLOY_ROOT sandbox-safety proof
-  "test_upgrade_config_durability.sh"      # NON-dry-run real-content-delta upgrade durability (#706)
   "test_install_exit_propagation.sh"       # install.sh propagates setup-workspace.sh exit codes
   "test_detect_install_path_spaces.sh"     # cowork_install_path with internal spaces resolves
   "test_lib_composition.sh"                # bash-3.2 array-scope contract + manifest count
@@ -204,12 +217,17 @@ run_member() {
   fi
 
   local out rc
+  # A member gets none of the caller's three root variables. One that a shell keeps set would
+  # send a deploy that a member starts to that place. They stay set for the runner itself,
+  # because the event step below reads the config root.
+  local -a launch=(env -u PMO_PLATFORM_CONFIG_ROOT -u PMO_PLATFORM_WORKSPACE_ROOT
+    -u PMO_PLATFORM_DEPLOY_ROOT)
   # .py members run as standalone self-reporting scripts (python3 <path>), NOT via
   # pytest: this bash suite (and the CI runner) may not have pytest installed, and
   # the member contract above is "prints N passed, M failed; exits non-zero on FAIL".
   case "${member}" in
-    *.py)  out="$(python3 "${path}" 2>&1)"; rc=$? ;;
-    *)     out="$(bash "${path}" 2>&1)"; rc=$? ;;
+    *.py)  out="$("${launch[@]}" python3 "${path}" 2>&1)"; rc=$? ;;
+    *)     out="$("${launch[@]}" bash "${path}" 2>&1)"; rc=$? ;;
   esac
   printf '%s\n' "${out}"
 

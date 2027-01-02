@@ -201,7 +201,10 @@ Bootstrap a workspace for pmo-platform.
 
 Options:
   --source-repo PATH      Path to cloned pmo-platform (default: ${HOME}/Claude/pmo-platform)
-  --workspace-root PATH   Workspace destination (default: ${HOME}/Claude)
+  --workspace-root PATH   Workspace destination (default: ${HOME}/Claude).
+                          There is no variable for this one: if
+                          PMO_PLATFORM_WORKSPACE_ROOT names another folder and
+                          the flag is missing, this script stops.
   --config-root PATH      Root for operator config writes (default:
                           ${HOME}/.config/pmo-platform; can also be set via
                           PMO_PLATFORM_CONFIG_ROOT env var). Used by integration
@@ -496,6 +499,7 @@ check_platform() {
 
 # --- Section 7: Argv parsing ---
 parse_argv() {
+  local ws_flag=0 ws_var="${PMO_PLATFORM_WORKSPACE_ROOT:-}"
   WORKSPACE_ROOT="$DEFAULT_WORKSPACE_ROOT"
   SOURCE_REPO="$DEFAULT_SOURCE_REPO"
   CONFIG_ROOT="$DEFAULT_CONFIG_ROOT"
@@ -506,7 +510,7 @@ parse_argv() {
         SOURCE_REPO="$2"; shift 2 ;;
       --workspace-root)
         if [ -z "${2:-}" ]; then err "--workspace-root requires PATH"; exit 64; fi
-        WORKSPACE_ROOT="$2"; shift 2 ;;
+        WORKSPACE_ROOT="$2"; ws_flag=1; shift 2 ;;
       --config-root)
         if [ -z "${2:-}" ]; then err "--config-root requires PATH"; exit 64; fi
         CONFIG_ROOT="$2"; shift 2 ;;
@@ -549,6 +553,25 @@ parse_argv() {
         exit 64 ;;
     esac
   done
+
+  # update.sh and doctor.sh read PMO_PLATFORM_WORKSPACE_ROOT; an install doesn't. Ignored in
+  # silence, a sandbox given by variables would be set up in the default workspace, and
+  # install.sh would go on to deploy into the account's own skills. So stop, unless the flag
+  # decides or the variable names the default anyway. Every install entry comes through here,
+  # and so do the maintenance calls (--refresh-hooks and its like), which act on a workspace too.
+  if [ -n "${ws_var}" ] && [ "${ws_flag}" -eq 0 ]; then
+    case "${ws_var}" in /*) ;; *) ws_var="${PWD}/${ws_var}" ;; esac
+    if [ "${ws_var%/}" != "${DEFAULT_WORKSPACE_ROOT}" ] && [ ! "${ws_var}" -ef "${DEFAULT_WORKSPACE_ROOT}" ]; then
+      err "PMO_PLATFORM_WORKSPACE_ROOT is set, but this script takes its workspace root from --workspace-root only."
+      err "To use that folder, add: --workspace-root '${ws_var}'"
+      if [ "${CONFIG_ROOT}" = "${HOME}/.config/pmo-platform" ]; then
+        err "For a sandbox, add --config-root with a folder in it too. Without that flag your own config is used, and install.sh also updates your application's own skills."
+      fi
+      err "To use ${DEFAULT_WORKSPACE_ROOT}, unset the variable."
+      exit 64
+    fi
+  fi
+
   finalize_paths
   STATE_FILE="${WORKSPACE_ROOT}/.claude/${STATE_FILE_NAME}"
 }

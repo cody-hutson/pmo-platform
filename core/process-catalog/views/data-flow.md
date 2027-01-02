@@ -13,7 +13,7 @@ Artifacts and records named in the ICOM tables and the Steps rows of the activit
 
 | Universe | Items | Records matched | Artifacts matched | Items matched | Items unmatched |
 |---|---|---|---|---|---|
-| Engineering harness | 1658 | 34 | 3 | 103 | 1555 |
+| Engineering harness | 1661 | 34 | 3 | 103 | 1558 |
 
 ## Engineering harness
 

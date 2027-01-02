@@ -98,10 +98,16 @@ CANARY_SKILLS=(
 )
 
 # Deploy-target root. Every $HOME-derived deploy/validation target below
-# is rebased on $DEPLOY_ROOT so a sandboxed install/test can redirect ALL writes
-# (user-local skills mirror, the Cowork SEARCH_ROOT/INSTALL_PATH base, harness
-# artifacts, the Check-9/11 compare targets) under one override — never the live
-# ~. Modeled on the PMO_PLATFORM_CONFIG_ROOT precedent (_audit_cfg_root below).
+# is rebased on $DEPLOY_ROOT (user-local skills mirror, the default Cowork
+# SEARCH_ROOT, harness artifacts, the Check-9/11 compare targets). A Cowork base
+# that operator.toml names is NOT rebased: [paths].cowork_install_path wins over
+# SEARCH_ROOT, and operator.toml is read from PMO_PLATFORM_CONFIG_ROOT. A sandboxed
+# run therefore sets BOTH roots; with this one alone the account's own config still
+# decides the Cowork target. sandbox_would_write_live_app covers the sandbox config
+# that names the account's own application folder. The entry scripts hand both
+# over when both roots are redirected, as absolute paths; a relative value given to
+# this script itself counts from the folder it is run in.
+# Modeled on the PMO_PLATFORM_CONFIG_ROOT precedent (_audit_cfg_root below).
 # Precedence: --workspace-root flag (entry scripts export this var) > env >
 # $HOME default. The operator.toml rung is deferred (YAGNI — no persisted
 # deploy-root consumer). With the var unset, $DEPLOY_ROOT == $HOME and every
@@ -5442,6 +5448,41 @@ detect_install_path() {
   return 2
 }
 
+_path_inside() {
+  # True when $1 is the folder $2 or lies below it. Every level is compared by file
+  # identity (-ef), so a home reached through a symlink, a trailing slash or a
+  # difference in letter case does not hide it. A folder that does not exist holds
+  # nothing.
+  local p="$1"
+  while [[ -n "$p" ]]; do
+    [[ "$p" -ef "$2" ]] && return 0
+    [[ "$p" == "/" || "$p" != */* ]] && return 1
+    p="${p%/*}"
+    p="${p:-/}"
+  done
+  return 1
+}
+
+sandbox_would_write_live_app() {
+  # True when this run is a sandbox and the resolved INSTALL_PATH lies in the signed-in
+  # account's own application folder, where a copy would overwrite the live install. A
+  # config made for a sandbox gets that folder as its default, so this is an ordinary
+  # case and not a mistake by the caller.
+  #
+  # The sign of a sandbox is BOTH roots: a deploy root other than $HOME and a config
+  # root other than the account's default. One alone is no sign: a deploy root alone is
+  # the documented install into another workspace folder, and with a config root alone
+  # the skills still go to $HOME. A base anywhere else is the caller's choice and is
+  # used as named.
+  local app="$HOME/Library/Application Support" real
+  [[ -n "${PMO_PLATFORM_DEPLOY_ROOT:-}" && ! "$DEPLOY_ROOT" -ef "$HOME" ]] || return 1
+  [[ -n "${PMO_PLATFORM_CONFIG_ROOT:-}" \
+     && ! "$PMO_PLATFORM_CONFIG_ROOT" -ef "$HOME/.config/pmo-platform" ]] || return 1
+  real="$(cd "$INSTALL_PATH" >/dev/null 2>&1 && pwd -P)" || real="$INSTALL_PATH"
+  _path_inside "$INSTALL_PATH" "$app" || _path_inside "$real" "$app" || return 1
+  ! _path_inside "$real" "$DEPLOY_ROOT"
+}
+
 detect_changed_skills() {
   # R-05, E-01: Merge-aware skill change detection
   local diff_base
@@ -6874,6 +6915,18 @@ cmd_deploy() {
   COWORK_AVAILABLE=false
   if detect_install_path && [[ -n "$INSTALL_PATH" ]]; then
     COWORK_AVAILABLE=true
+    if sandbox_would_write_live_app; then
+      log "Deploy mode: user-local only (sandboxed run) — Cowork-target writes and packages skipped."
+      log "  This run has its own workspace and config roots, and the install path it resolved is"
+      log "  in the signed-in account's application folder, so the application's copy is left alone:"
+      log "  $INSTALL_PATH"
+      log "  Skills go to $USER_LOCAL_SKILLS_PATH. To deploy to the application on purpose, run"
+      log "  core/deploy/deploy.sh --deploy with PMO_PLATFORM_DEPLOY_ROOT unset; that run also"
+      log "  writes ~/.claude/skills. To give this run a copy of its own instead, set"
+      log "  cowork_install_path in $PMO_PLATFORM_CONFIG_ROOT/operator.toml."
+      INSTALL_PATH=""
+      COWORK_AVAILABLE=false
+    fi
   else
     log "Deploy mode: user-local only (no Cowork session) — Cowork-target writes and packages skipped."
   fi
@@ -7288,8 +7341,9 @@ cmd_deploy() {
         if [[ -d "$source_refs" ]]; then
           # Bounded-target guard (D5): refuse the rm -rf if the Cowork
           # base is empty or $skill contains ".." (path-escape). INSTALL_PATH is
-          # the detect_install_path-resolved base (rebased on $DEPLOY_ROOT under
-          # an override); this hardens both the sandboxed and live paths.
+          # the session detect_install_path resolved, which a $DEPLOY_ROOT override
+          # does not rebase when operator.toml names a base; this hardens both the
+          # sandboxed and live paths.
           if [[ -z "$INSTALL_PATH" || "$skill" == *..* ]]; then
             log "  FAILED:   $skill references/ — refusing rm -rf of unexpected target ($INSTALL_PATH/$skill/references)"
             FAILURES+=("$skill (references)")

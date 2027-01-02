@@ -75,9 +75,17 @@
 # reports SKIP with a reason, never PASS; any file appearing in it still fails.
 # A subject the caller set to anything but the account home is marked
 # [r8: caller] on R-8's line, so a fixture proof never reads as a live one.
-# update.sh's Phase 5 skill-redeploy is redirected into the sandbox because
-# --workspace-root is passed explicitly (update.sh exports
-# PMO_PLATFORM_DEPLOY_ROOT from --workspace-root, #611 R-A).
+# R-8b is the same proof for the deploy's other target, the Cowork install base. Its
+# subjects are the bases a deploy can fall back to for that home: the one the home's
+# own default config names, and the application's default place where that is another
+# folder. Never the run's own config, whose base an update is meant to write. It
+# compares the platform's own skills and packages in the sessions that exist at the
+# start, so what the application writes there by itself does not trip it, and a session
+# opened during the run is not watched.
+# The Phase 5 redeploy needs BOTH roots to stay in the sandbox, by flag or by variable.
+# update.sh takes the deploy root from the workspace root, which redirects the skills
+# folder (#611 R-A), and hands the config root to the deploy, which reads the install
+# base from that config.
 #
 # LIMITATION (AC-b2, routed to a sibling issue per the Stage 5 spec): the only
 # deployed *.md file is the operator-workspace CLAUDE.md, whose cross-refs are
@@ -130,6 +138,8 @@ SKIP=0
 SBX=""
 R8_HOME=""
 R8_BEFORE=""
+R8_SESSIONS=""
+R8_BASE_BEFORE=""
 R8_NOTE=""
 
 cleanup() {
@@ -249,30 +259,104 @@ r8_drift_paths() {
            END { if (n > 5) out = out ", +" (n - 5) " more"; print out }'
 }
 
+# r8_sessions <home> — the application sessions a deploy can reach for that home, one
+# "<which base>|<skills folder>" a line. Two bases count: the one the home's own default
+# config names, and the application's default place where that is another folder, because a
+# new sandbox config names the default place whatever the account's own config says. Never
+# the run's own config: an intended write into a sandbox base would then read as a live one.
+r8_sessions() {
+  local cfg="$1/.config/pmo-platform/operator.toml" named="" which base session
+  local app="$1/Library/Application Support/Claude/local-agent-mode-sessions"
+  if [ -r "${cfg}" ]; then
+    named=$(awk -F'"' '/^[[:space:]]*cowork_install_path[[:space:]]*=/ { print $2; exit }' "${cfg}" 2>/dev/null)
+  fi
+  for which in "config-named" "default place"; do
+    base="${app}"
+    if [ "${which}" = "config-named" ]; then
+      if [ -z "${named}" ] || [ "${named}" -ef "${app}" ]; then continue; fi
+      base="${named}"
+    fi
+    while IFS= read -r session; do
+      printf '%s|%s\n' "${which}" "${session}"
+    done < <(find "${base}/skills-plugin" -maxdepth 3 -name skills -type d 2>/dev/null | LC_ALL=C sort)
+  done
+}
+
+# r8_base_manifest <sessions> — "<which base>: <relpath>  <hash>" for the platform's own
+# skills and packages in the sessions listed at the start, which is all a deploy writes there.
+# The rest is the application's (session data, its own skills, sessions it opens meanwhile),
+# and is left out so that the application running does not read as drift.
+r8_base_manifest() {
+  local which session src
+  local -a watched
+  while IFS='|' read -r which session; do
+    [ -n "${session}" ] || continue
+    watched=()
+    for src in "${REPO_ROOT}"/core/skills/*/ "${REPO_ROOT}"/operations/skills/*/ "${REPO_ROOT}"/release/skills/*/; do
+      src="${src%/}"
+      watched+=("${session}/${src##*/}" "${session%/*}/packages/${src##*/}.skill")
+    done
+    find "${watched[@]}" -type f -exec shasum -a 256 {} + 2>/dev/null \
+      | R8_WHICH="${which}" R8_ROOT="${session%/skills-plugin/*}" awk \
+        '{ h = $1; sub(/^[^ ]+ +/, ""); print ENVIRON["R8_WHICH"] ": " substr($0, length(ENVIRON["R8_ROOT"]) + 2) "  " h }'
+  done <<<"$1" | LC_ALL=C sort
+}
+
+# r8_capture <home> — record what the proof watches under one home, before the first
+# invocation. r8_prove <home> <note> — compare with that record and print the verdict.
+# Both take the home as an argument, so the probe-validity arms drive the very functions
+# r8_finish uses, on fixture homes and in subshells that leave this run's record alone.
+r8_capture() {
+  R8_BEFORE=$(manifest_dir "$1/.claude/skills")
+  R8_SESSIONS=$(r8_sessions "$1")
+  R8_BASE_BEFORE=$(r8_base_manifest "${R8_SESSIONS}")
+}
+
+r8_prove() {
+  local home="$1" note="$2" r8_after r8_verdict
+  if [ -z "${home}" ]; then
+    skip_with_reason "R-8 live-install byte-identity${note}" \
+      "the account home could not be resolved (no user-database entry; PMO_REGRESSION_LIVE_HOME unset) — nothing was asserted"
+    return 0
+  fi
+  r8_after=$(manifest_dir "${home}/.claude/skills")
+  r8_verdict=$(r8_classify "${R8_BEFORE}" "${r8_after}")
+  case "${r8_verdict}" in
+    pass\ *)
+      report "R-8 live install byte-identical before/after (${r8_verdict#pass } files under the live .claude/skills)${note}" 1 ;;
+    empty)
+      skip_with_reason "R-8 live-install byte-identity${note}" \
+        "no live install: the live .claude/skills holds no files, so there is nothing to prove untouched (and none was created)" ;;
+    *)
+      report "R-8 live install byte-identical before/after${note}" 0 \
+        "${r8_verdict#drift } manifest line(s) changed under the live .claude/skills: $(r8_drift_paths "${R8_BEFORE}" "${r8_after}")" ;;
+  esac
+  if [ -z "${R8_SESSIONS}" ]; then
+    skip_with_reason "R-8b live install base byte-identity${note}" \
+      "no install base: no folder a deploy can fall back to for this home holds an application session, so there is nothing to prove untouched"
+    return 0
+  fi
+  r8_after=$(r8_base_manifest "${R8_SESSIONS}")
+  r8_verdict=$(r8_classify "${R8_BASE_BEFORE}" "${r8_after}")
+  case "${r8_verdict}" in
+    pass\ *)
+      report "R-8b live install base byte-identical before/after (${r8_verdict#pass } platform files in the application's sessions)${note}" 1 ;;
+    empty)
+      skip_with_reason "R-8b live install base byte-identity${note}" \
+        "the application's sessions hold none of the platform's skills, so there is nothing to prove untouched (and none was written)" ;;
+    *)
+      report "R-8b live install base byte-identical before/after${note}" 0 \
+        "${r8_verdict#drift } manifest line(s) changed under the live install base: $(r8_drift_paths "${R8_BASE_BEFORE}" "${r8_after}")" ;;
+  esac
+}
+
 # r8_finish — the R-8 detective arm, then the summary, then the exit. This is the
 # ONLY exit path once the sandbox exists: add new suites ABOVE its final call so
 # the R-8 window covers them (a suite once appended below the old capture ran
 # unwatched).
 r8_finish() {
-  local r8_after r8_verdict
   printf '\nR-8 safety proof: the live install is untouched across every invocation above\n'
-  if [ -z "${R8_HOME}" ]; then
-    skip_with_reason "R-8 live-install byte-identity${R8_NOTE}" \
-      "the account home could not be resolved (no user-database entry; PMO_REGRESSION_LIVE_HOME unset) — nothing was asserted"
-  else
-    r8_after=$(manifest_dir "${R8_HOME}/.claude/skills")
-    r8_verdict=$(r8_classify "${R8_BEFORE}" "${r8_after}")
-    case "${r8_verdict}" in
-      pass\ *)
-        report "R-8 live install byte-identical before/after (${r8_verdict#pass } files under the live .claude/skills)${R8_NOTE}" 1 ;;
-      empty)
-        skip_with_reason "R-8 live-install byte-identity${R8_NOTE}" \
-          "no live install: the live .claude/skills holds no files, so there is nothing to prove untouched (and none was created)" ;;
-      *)
-        report "R-8 live install byte-identical before/after${R8_NOTE}" 0 \
-          "${r8_verdict#drift } manifest line(s) changed under the live .claude/skills: $(r8_drift_paths "${R8_BEFORE}" "${r8_after}")" ;;
-    esac
-  fi
+  r8_prove "${R8_HOME}" "${R8_NOTE}"
   printf '\n======================================================================\n'
   printf 'test_upgrade_config_durability.sh: %d passed, %d failed, %d skipped (bash %s)\n' \
     "${PASS}" "${FAIL}" "${SKIP}" "${BASH_VERSION:-unknown}"
@@ -302,7 +386,7 @@ if [ "$(r8_subject_source)" = "caller" ]; then
   R8_NOTE=" [r8: caller]"
 fi
 if [ -n "${R8_HOME}" ]; then
-  R8_BEFORE=$(manifest_dir "${R8_HOME}/.claude/skills")
+  r8_capture "${R8_HOME}"
 fi
 
 # --- Pre-seed operator.toml so setup-workspace.sh prompts skip (identical to
@@ -324,7 +408,7 @@ operator_organization = "Test Org"
 [paths]
 claude_workspace_root = "${SBX}/ws"
 operator_homedir_path = "${SBX}/home"
-cowork_install_path = "/tmp/test-cowork"
+cowork_install_path = "${SBX}/cowork"
 pmo_platform_repo_name = "pmo-platform"
 
 [platform]
@@ -2825,6 +2909,130 @@ if [ "${r8r_runner_copies:-0}" -ge 1 ]; then
 else
   report "R-8r the standing runner resolves the account home with this member's expression (byte-identical)" 0 \
     "run-install-regression.sh carries ${r8r_runner_copies:-0} copies of the expression, so its stamp and exported subject can drift from R-8's resolver"
+fi
+
+# --- [install-base:*] (probe validity): the proof also watches the deploy step's other
+#     target, the install base a deploy falls back to for the home it watches. Each arm
+#     drives r8_capture and r8_prove on fixture homes, in a subshell, so this run's own
+#     record and counters stay as they are. ---
+printf '\n[install-base]: the live-install proof watches the install base too (fixture homes inside the sandbox)\n'
+IB_SESSION_REL="skills-plugin/fixture-a/fixture-b/skills"
+IB_DEFAULT_REL="Library/Application Support/Claude/local-agent-mode-sessions"
+# ib_home <home> <base>: a home with one skill, and a base holding one session with one
+# platform skill and one of the application's own.
+ib_home() {
+  mkdir -p "$1/.claude/skills/probe" "$2/${IB_SESSION_REL}/pmo-qa-auditor" "$2/${IB_SESSION_REL}/docx"
+  printf 'x\n' > "$1/.claude/skills/probe/SKILL.md"
+  printf 'x\n' > "$2/${IB_SESSION_REL}/pmo-qa-auditor/SKILL.md"
+  printf 'x\n' > "$2/${IB_SESSION_REL}/docx/SKILL.md"
+}
+# ib_sees <home> <base> <which base>: "seen" when the proof passes the untouched base, then
+# fails once a platform skill under it changes, and names that base and that file.
+ib_sees() {
+  local home="$1" skill="$2/${IB_SESSION_REL}/pmo-qa-auditor/SKILL.md" untouched changed
+  untouched=$(r8_capture "${home}"; r8_prove "${home}" "")
+  changed=$(r8_capture "${home}"; printf 'y\n' >> "${skill}"; r8_prove "${home}" "")
+  if grep -q '^  PASS: R-8b ' <<<"${untouched}" && grep -q '^  FAIL: R-8b ' <<<"${changed}" \
+     && grep -qF "$3: ${IB_SESSION_REL}/pmo-qa-auditor/SKILL.md" <<<"${changed}"; then
+    printf 'seen\n'
+  else
+    printf 'not seen\n'
+  fi
+}
+
+# The base at the application's default place, a base the home's own config names, and the
+# default place of that same home: a new sandbox config names it, so it is watched as well.
+ib_home "${SBX}/ib-default" "${SBX}/ib-default/${IB_DEFAULT_REL}"
+ib_home "${SBX}/ib-named" "${SBX}/ib-named-base"
+ib_home "${SBX}/ib-named" "${SBX}/ib-named/${IB_DEFAULT_REL}"
+mkdir -p "${SBX}/ib-named/.config/pmo-platform"
+printf '[paths]\ncowork_install_path = "%s"\n' "${SBX}/ib-named-base" \
+  > "${SBX}/ib-named/.config/pmo-platform/operator.toml"
+ib_default_verdict=$(ib_sees "${SBX}/ib-default" "${SBX}/ib-default/${IB_DEFAULT_REL}" "default place")
+ib_named_verdict=$(ib_sees "${SBX}/ib-named" "${SBX}/ib-named-base" "config-named")
+ib_beside_verdict=$(ib_sees "${SBX}/ib-named" "${SBX}/ib-named/${IB_DEFAULT_REL}" "default place")
+if [ "${ib_default_verdict}" = "seen" ] && [ "${ib_named_verdict}" = "seen" ] \
+   && [ "${ib_beside_verdict}" = "seen" ]; then
+  report "[install-base:seen] the proof fails, and names the file, when a platform skill under the install base changes (default place and config-named)" 1
+else
+  report "[install-base:seen] the proof fails, and names the file, when a platform skill under the install base changes (default place and config-named)" 0 \
+    "default place: ${ib_default_verdict}; named by the home's own config: ${ib_named_verdict}; default place beside a named base: ${ib_beside_verdict}"
+fi
+
+# What the application does by itself while a long run is going: it rewrites its own skill,
+# saves session data and opens a new session. None of it is a write by this platform.
+ib_home "${SBX}/ib-clean" "${SBX}/ib-clean/${IB_DEFAULT_REL}"
+ib_clean=$(
+  r8_capture "${SBX}/ib-clean"
+  ib_clean_base="${SBX}/ib-clean/${IB_DEFAULT_REL}"
+  printf 'y\n' >> "${ib_clean_base}/${IB_SESSION_REL}/docx/SKILL.md"
+  printf 'y\n' > "${ib_clean_base}/session-data.json"
+  mkdir -p "${ib_clean_base}/skills-plugin/fixture-c/fixture-d/skills/pmo-qa-auditor"
+  printf 'y\n' > "${ib_clean_base}/skills-plugin/fixture-c/fixture-d/skills/pmo-qa-auditor/SKILL.md"
+  r8_prove "${SBX}/ib-clean" ""
+)
+if grep -q '^  PASS: R-8b ' <<<"${ib_clean}" && ! grep -q '^  FAIL: ' <<<"${ib_clean}"; then
+  report "[install-base:clean] the proof stays quiet when only the application itself writes under the install base" 1
+else
+  report "[install-base:clean] the proof stays quiet when only the application itself writes under the install base" 0 \
+    "$(tr '\n' '|' <<<"${ib_clean}")"
+fi
+
+# A home with a live skills folder and no application: nothing to prove, and said so.
+mkdir -p "${SBX}/ib-absent/.claude/skills/probe"
+printf 'x\n' > "${SBX}/ib-absent/.claude/skills/probe/SKILL.md"
+ib_absent=$(r8_capture "${SBX}/ib-absent"; r8_prove "${SBX}/ib-absent" "")
+if grep -q '^  SKIP: R-8b ' <<<"${ib_absent}" && ! grep -q '^  PASS: R-8b ' <<<"${ib_absent}"; then
+  report "[install-base:absent] with no install base the proof says SKIP with its reason, never PASS" 1
+else
+  report "[install-base:absent] with no install base the proof says SKIP with its reason, never PASS" 0 \
+    "$(tr '\n' '|' <<<"${ib_absent}")"
+fi
+
+# --- [runner:own-roots]: the standing runner starts each member without the three root
+#     variables its caller may have exported, so one that a shell keeps set reaches no member.
+#     The arm runs a copy of the runner inside the sandbox whose list is one probe member,
+#     which prints what it was given. The copy is written only with its list replaced, and no
+#     real member lies beside it, so it can start nothing else. ---
+printf '\n[runner:own-roots]: the standing runner starts its members without the root variables of its caller\n'
+RO_ROOT="${SBX}/runner-own-roots"
+RO_TESTS="${RO_ROOT}/core/deploy/tests"
+RO_COPY="${RO_TESTS}/run-install-regression.sh"
+RO_PROBE="test_own_roots_probe.sh"
+mkdir -p "${RO_TESTS}"
+cat > "${RO_TESTS}/${RO_PROBE}" <<'PROBE'
+#!/usr/bin/env bash
+printf 'own-roots: config=[%s] workspace=[%s] deploy=[%s]\n' "${PMO_PLATFORM_CONFIG_ROOT:-}" \
+  "${PMO_PLATFORM_WORKSPACE_ROOT:-}" "${PMO_PLATFORM_DEPLOY_ROOT:-}"
+printf 'test_own_roots_probe.sh: 1 passed, 0 failed\n'
+PROBE
+ro_lists=$(python3 - "${R8_RUNNER}" "${RO_COPY}" "${RO_PROBE}" <<'PY'
+import re, sys
+src = open(sys.argv[1], encoding="utf-8").read()
+out, n = re.subn(r"(?ms)^REGRESSION_MEMBERS=\(\n.*?^\)$",
+                 'REGRESSION_MEMBERS=(\n  "%s"\n)' % sys.argv[3], src, count=1)
+if n == 1:
+    open(sys.argv[2], "w", encoding="utf-8").write(out)
+print(n)
+PY
+)
+ro_seen=""
+if [ "${ro_lists}" = "1" ] && [ -f "${RO_COPY}" ]; then
+  ro_out=$(env -u GITHUB_ACTIONS -u PMO_REGRESSION_HOOK_FLOOR_ANNOTATE GITHUB_STEP_SUMMARY=/dev/null \
+    PMO_REGRESSION_EMIT=0 PMO_REGRESSION_HOOK_FLOOR_RELIED_ON='own-roots fixture' \
+    PMO_PLATFORM_CONFIG_ROOT="${RO_ROOT}/config" PMO_PLATFORM_WORKSPACE_ROOT="${RO_ROOT}/ws" \
+    PMO_PLATFORM_DEPLOY_ROOT="${RO_ROOT}/deploy" bash "${RO_COPY}" </dev/null 2>&1); ro_rc=$?
+  ro_seen=$(grep '^own-roots: ' <<<"${ro_out}")
+  ro_detail="the probe member saw ${ro_seen#own-roots: }; want three empty values"
+  [ -n "${ro_seen}" ] || ro_detail="the probe member never ran (the runner copy ended with exit ${ro_rc})"
+else
+  ro_detail="the runner's member list was not found, so no copy was written and nothing was run"
+fi
+if [ "${ro_seen}" = "own-roots: config=[] workspace=[] deploy=[]" ]; then
+  report "[runner:own-roots] a member started by the standing runner gets none of the three root variables its caller exported" 1
+else
+  report "[runner:own-roots] a member started by the standing runner gets none of the three root variables its caller exported" 0 \
+    "${ro_detail}"
 fi
 
 # --- Finish: the R-8 detective arm, the summary and the exit. Keep this the LAST

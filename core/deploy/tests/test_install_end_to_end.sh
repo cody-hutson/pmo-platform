@@ -107,7 +107,7 @@ operator_organization = "Test Org"
 [paths]
 claude_workspace_root = "${SBX}/ws"
 operator_homedir_path = "${SBX}/home"
-cowork_install_path = "/tmp/test-cowork"
+cowork_install_path = "${SBX}/cowork"
 pmo_platform_repo_name = "pmo-platform"
 
 [platform]
@@ -1219,6 +1219,330 @@ else
   report "[ac4-deployed-line] the installed charter and anchor give the three corrections scopes their order" 0 \
     "$(printf '%s\n' "${corrections_out}" | tail -3)"
 fi
+
+# --- Stage 8: a sandboxed run leaves the signed-in account alone ---
+# A deploy has two targets: the skills folder under the deploy root, and the desktop
+# application's install base, which operator.toml names. A fixture home stands in for the
+# account. Its own config names a decoy base at the application's default place, with one
+# session in it. A run that redirects both roots, by flag or by variable, must change nothing
+# there, and nothing in that home's .claude and .config. The same runs must still deploy to
+# the base their own config names, so the target is redirected and not switched off.
+#
+# Every run starts from `env -i`, so no home, config root, PMO_*, CLAUDE_* or XDG_* value of
+# the caller reaches it, and every root it is given is in the fixture, also on a tree where
+# the decoy does get overwritten.
+printf '\nStage 8: sandboxed updates and installs leave the account alone\n'
+
+FX="${SBX}/fx"
+FX_SRC="${FX}/clone"
+FX_SBX_PHYS="$(cd "${SBX}" && pwd -P)"
+FX_SESSION_REL="skills-plugin/11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222/skills"
+# The installer's interpreter finds its packages in the user site, which a fixture home would
+# empty. Read before any override, with the interpreter deploy.sh calls by absolute path.
+FX_PYBASE="$(/usr/bin/python3 -c 'import site; print(site.USER_BASE)' 2>/dev/null || true)"
+
+fx_session() {
+  mkdir -p "$1/${FX_SESSION_REL}/docx"
+  printf 'fixture\n' > "$1/${FX_SESSION_REL}/docx/SKILL.md"
+}
+
+# fx_config <config folder> <install base>
+fx_config() {
+  mkdir -p "$1"
+  cat > "$1/operator.toml" <<TOML
+[meta]
+schema_version = 1
+managed_by = "pmo-platform"
+
+[identity]
+operator_name = "Test Operator"
+operator_email = "test@example.com"
+operator_git_email = "test@example.com"
+operator_github = "test-handle"
+operator_phone = ""
+operator_role_title = "Test Role"
+operator_organization = "Test Org"
+
+[paths]
+claude_workspace_root = "${FX_WS}"
+operator_homedir_path = "${FX_HOME}"
+cowork_install_path = "$2"
+pmo_platform_repo_name = "pmo-platform"
+
+[platform]
+work_board = "github"
+comms_platform = ""
+TOML
+  chmod 600 "$1/operator.toml"
+}
+
+# fx_git: git for the sandbox clone. Every GIT_* variable is dropped, because an inherited
+# GIT_DIR or GIT_WORK_TREE would send the clone's commands to a real repository. No system or
+# global config, a fixture identity, no signing.
+fx_git() (
+  for v in $(compgen -e); do case "${v}" in GIT_*) unset "${v}" ;; esac; done
+  export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+  exec git -c user.name='install fixture' -c user.email=fixture@example.invalid \
+    -c commit.gpgsign=false -c init.defaultBranch=main "$@"
+)
+
+# fx_manifest <folder>...
+fx_manifest() {
+  find "$@" -type f -exec shasum -a 256 {} + 2>/dev/null | LC_ALL=C sort
+}
+
+# fx_home <name>: one stand-in account per run. A shared one would hide a second write: the
+# same bytes written again change no hash.
+fx_home() {
+  FX_HOME="${FX}/$1/home"; FX_WS="${FX}/$1/ws"; FX_CFG="${FX}/$1/config"; FX_APP="${FX}/$1/app"
+  FX_TMP="${FX}/$1/tmp"; FX_STRAY="${FX_SRC}/$1/ws"; FX_SETUP=""; FX_ENV=()
+  FX_DECOY="${FX_HOME}/Library/Application Support/Claude/local-agent-mode-sessions"
+  mkdir -p "${FX_HOME}" "${FX_WS}/pmo-platform" "${FX_CFG}" "${FX_TMP}"
+  printf '[user]\n\tname = Test Operator\n\temail = test@example.com\n' > "${FX_HOME}/.gitconfig"
+  fx_session "${FX_DECOY}"
+  fx_session "${FX_APP}"
+  fx_config "${FX_HOME}/.config/pmo-platform" "${FX_DECOY}"
+  FX_BEFORE=$(fx_manifest "${FX_DECOY}")
+  FX_HOME_BEFORE=$(fx_manifest "${FX_HOME}/.claude" "${FX_HOME}/.config")
+}
+
+# fx_run <script> [args], with the variables FX_ENV lists. Refuses to start unless every root
+# lies inside this suite's sandbox. A relative root has to do so from both folders it could be
+# read from: the caller's, and the one the script lives in.
+fx_run() {
+  local arg prev="" value root from
+  local -a roots
+  from="$(cd "$(dirname "$1")" && pwd -P)"
+  roots=("${FX_HOME}" "${FX_WS}" "${FX_CFG}" "${FX_APP}" "${FX_TMP}" "${FX_DECOY}")
+  for arg in "$@" ${FX_ENV[@]+"${FX_ENV[@]}"}; do
+    value=""
+    case "${prev}" in --workspace-root|--config-root) value="${arg}" ;; esac
+    case "${arg}" in PMO_PLATFORM_*_ROOT=*) value="${arg#*=}" ;; esac
+    case "${value}" in
+      '') ;;
+      /*) roots+=("${value}") ;;
+      *)  roots+=("$(pwd -P)/${value}" "${from}/${value}") ;;
+    esac
+    prev="${arg}"
+  done
+  for root in "${roots[@]}"; do
+    case "${root}" in
+      "${SBX:?}"/*|"${FX_SBX_PHYS:?}"/*) ;;
+      *) printf 'fixture root outside the sandbox; nothing was run\n'; return 99 ;;
+    esac
+  done
+  env -i PATH="${PATH}" HOME="${FX_HOME}" TMPDIR="${FX_TMP}" PYTHONUSERBASE="${FX_PYBASE}" \
+    XDG_CONFIG_HOME="${FX_HOME}/.config" XDG_DATA_HOME="${FX_HOME}/.local/share" \
+    XDG_STATE_HOME="${FX_HOME}/.local/state" \
+    ${LANG:+LANG="${LANG}"} ${LC_ALL:+LC_ALL="${LC_ALL}"} \
+    ${FX_ENV[@]+"${FX_ENV[@]}"} \
+    bash "$@" </dev/null 2>&1
+}
+
+# fx_setup <checkout>: an installed workspace with no skills in it yet, so the update under
+# test deploys the full roster. Its roots are always absolute flags.
+fx_setup() {
+  local out rc
+  out=$(fx_run "$1/docs/scripts/setup-workspace.sh" --source-repo "$1" \
+    --workspace-root "${FX_WS}" --config-root "${FX_CFG}" --non-interactive); rc=$?
+  FX_SETUP="; setup exit ${rc}"
+  [ "${rc}" -eq 0 ] || FX_SETUP="${FX_SETUP}: $(tail -3 <<<"${out}" | tr '\n' '|')"
+}
+
+# fx_skills <skills folder>: the number of platform skills in it, the fixture's own left out.
+fx_skills() {
+  find "$1" -mindepth 2 -maxdepth 2 -name SKILL.md ! -path '*/docx/*' 2>/dev/null | grep -c .
+}
+
+# fx_changed <manifest before> <folder>...: changed manifest lines under the folders.
+fx_changed() {
+  local before="$1"
+  shift
+  diff <(printf '%s\n' "${before}") <(fx_manifest "$@") | grep -c '^[<>]'
+}
+
+# fx_measure: what the run that just ended did. The setup record says whether the bootstrap
+# reached its end; skills in the sandbox clone are ones a relative root sent to the wrong folder.
+fx_measure() {
+  FX_DELTA=$(fx_changed "${FX_BEFORE}" "${FX_DECOY}")
+  FX_HOME_DELTA=$(fx_changed "${FX_HOME_BEFORE}" "${FX_HOME}/.claude" "${FX_HOME}/.config")
+  FX_OWN=$(fx_skills "${FX_WS}/.claude/skills")
+  FX_NAMED=$(fx_skills "${FX_APP}/${FX_SESSION_REL}")
+  FX_STRAYED=$(fx_skills "${FX_STRAY}/.claude/skills")
+  FX_RECORD=no; [ -f "${FX_WS}/.claude/.workspace-setup.state" ] && FX_RECORD=yes
+  FX_DETAIL="exit ${fx_rc}; changed under the account's base: ${FX_DELTA}; in its .claude and .config: ${FX_HOME_DELTA}; skills in the run's workspace: ${FX_OWN}; at the named base: ${FX_NAMED}; in the sandbox clone: ${FX_STRAYED}; setup record: ${FX_RECORD}${FX_SETUP}; last: $(tail -3 <<<"${fx_out}" | tr '\n' '|')"
+}
+
+# fx_sandboxed: 1 when the run succeeded, changed nothing of the account's and put its skills
+# in its own workspace. A run with nothing to deploy would leave the account alone whatever
+# the code does, which is why the skills are asked for.
+fx_sandboxed() {
+  if [ "${fx_rc}" -eq 0 ] && [ "${FX_DELTA}" -eq 0 ] && [ "${FX_HOME_DELTA}" -eq 0 ] \
+     && [ "${FX_OWN}" -gt 0 ]; then
+    printf '1\n'
+  else
+    printf '0\n'
+  fi
+}
+
+# fx_verdict <label> <condition met: 1|0>
+fx_verdict() {
+  if [ "$2" = "1" ]; then report "$1" 1; else report "$1" 0 "${FX_DETAIL}"; fi
+}
+
+fx_home update
+fx_config "${FX_CFG}" "${FX_APP}"
+fx_setup "${REPO_ROOT}"
+fx_out=$(fx_run "${UPDATE}" --config-root "${FX_CFG}" --workspace-root "${FX_WS}"); fx_rc=$?
+fx_measure
+fx_verdict "[decoy:update] an update with both root flags changes none of the account's files" "$(fx_sandboxed)"
+fx_ok=0; [ "${fx_rc}" -eq 0 ] && [ "${FX_NAMED}" -gt 0 ] && fx_ok=1
+fx_verdict "[pin:update] the same update deploys its skills to the install base its own config names" "${fx_ok}"
+
+fx_home install
+fx_config "${FX_CFG}" "${FX_APP}"
+fx_out=$(fx_run "${REPO_ROOT}/install.sh" --workspace-root "${FX_WS}" --config-root "${FX_CFG}" \
+  --non-interactive); fx_rc=$?
+fx_measure
+fx_verdict "[decoy:install] an install with both root flags changes none of the account's files" "$(fx_sandboxed)"
+fx_ok=0; [ "${fx_rc}" -eq 0 ] && [ "${FX_NAMED}" -gt 0 ] && fx_ok=1
+fx_verdict "[pin:install] the same install deploys its skills to the install base its own config names" "${fx_ok}"
+
+# The config root is empty, so the installer writes the config itself, and the install base it
+# writes is the account's own. No other arm reaches that: their configs name a base already.
+fx_home fresh
+fx_out=$(fx_run "${REPO_ROOT}/install.sh" --workspace-root "${FX_WS}" --config-root "${FX_CFG}" \
+  --non-interactive); fx_rc=$?
+fx_measure
+fx_ok=$(fx_sandboxed)
+grep -qF "so the application's copy is left alone" <<<"${fx_out}" || fx_ok=0
+fx_verdict "[decoy:fresh-config] an install into an empty config root changes none of the account's files, and says so" "${fx_ok}"
+
+# Both roots in variables and no flag: the same sandbox as the two flags.
+fx_home env-update
+fx_config "${FX_CFG}" "${FX_APP}"
+fx_setup "${REPO_ROOT}"
+# The config is put back to its bare form after the setup, so that the update has keys to add and
+# starts the setup script for it. That call has to go through as well. The update runs from the
+# clone, as the guide says: its check of the declared keys reads them from the current folder.
+fx_config "${FX_CFG}" "${FX_APP}"
+FX_ENV=("PMO_PLATFORM_CONFIG_ROOT=${FX_CFG}" "PMO_PLATFORM_WORKSPACE_ROOT=${FX_WS}")
+fx_out=$(cd "${REPO_ROOT}" && fx_run "${UPDATE}"); fx_rc=$?
+FX_SETUP="${FX_SETUP}; on the config: $(grep 'ERROR\|Could not compute\|Reconcile exited\|operator.toml reconciled' <<<"${fx_out}" | tr '\n' '|')"
+fx_measure
+fx_ok=$(fx_sandboxed); [ "${FX_NAMED}" -gt 0 ] || fx_ok=0
+grep -qF "operator.toml reconciled." <<<"${fx_out}" || fx_ok=0
+fx_verdict "[decoy:env-update] an update with both roots in variables changes none of the account's files and deploys where its own config says" "${fx_ok}"
+
+# A relative root is read from the caller's folder. Code that gets this wrong sends the skills
+# into the checkout the script lives in, so these two arms run a copy of the tracked tree
+# inside the sandbox, never this checkout, and count the skills that land in the copy.
+mkdir -p "${FX_SRC}"
+( cd "${REPO_ROOT}" && fx_git ls-files -z --cached --others --exclude-standard \
+    | while IFS= read -r -d '' f; do [ -e "${f}" ] && printf '%s\0' "${f}"; done \
+    | tar --null -T - -cf - ) | ( cd "${FX_SRC}" && tar -xf - )
+# The check for .git comes before the add, which would otherwise walk up into a repository
+# that holds the sandbox.
+if ! { fx_git -C "${FX_SRC}" init -q && [ -d "${FX_SRC}/.git" ] && fx_git -C "${FX_SRC}" add -A \
+       && fx_git -C "${FX_SRC}" commit -q -m "sandbox snapshot"; }; then
+  printf '  the sandbox clone has no repository of its own, or no commit\n'
+fi
+
+fx_home rel-update
+fx_config "${FX_CFG}" "${FX_APP}"
+fx_setup "${FX_SRC}"
+fx_out=$(cd "${FX}" && fx_run "${FX_SRC}/update.sh" --config-root rel-update/config \
+  --workspace-root rel-update/ws); fx_rc=$?
+fx_measure
+fx_ok=$(fx_sandboxed); { [ "${FX_NAMED}" -gt 0 ] && [ "${FX_STRAYED}" -eq 0 ]; } || fx_ok=0
+fx_verdict "[decoy:relative-root] an update with two relative root flags reads them from the caller's folder" "${fx_ok}"
+
+# The installer has a variable for the config root only, so that one is relative here. The
+# workspace variable names a third folder: with the flag given, the flag wins and nothing stops.
+fx_home rel-install
+fx_config "${FX_CFG}" "${FX_APP}"
+FX_ENV=("PMO_PLATFORM_CONFIG_ROOT=rel-install/config" "PMO_PLATFORM_WORKSPACE_ROOT=rel-install/other")
+fx_out=$(cd "${FX}" && fx_run "${FX_SRC}/install.sh" --workspace-root rel-install/ws \
+  --non-interactive); fx_rc=$?
+fx_measure
+fx_ok=$(fx_sandboxed); { [ "${FX_NAMED}" -gt 0 ] && [ "${FX_STRAYED}" -eq 0 ]; } || fx_ok=0
+[ ! -e "${FX}/rel-install/other" ] || fx_ok=0
+fx_verdict "[decoy:relative-root] an install with a relative flag and a relative variable reads them from the caller's folder" "${fx_ok}"
+
+# A root flag that lost its folder swallows the next option, so --dry-run becomes the workspace
+# root. Neither script may take that name for a folder and do a real run in it. Its skills would
+# land beside the caller or in the checkout the script lives in, so both places are counted.
+# Exit 99 is fx_run's own refusal and proves nothing about the script. The installer runs
+# unattended: otherwise, with the refusal gone, its first question would stop it instead.
+for fx_script in update install; do
+  fx_args=(--workspace-root --dry-run)
+  [ "${fx_script}" = install ] && fx_args+=(--non-interactive)
+  fx_home "refuse-${fx_script}"
+  FX_STRAY="${FX_SRC}/--dry-run"
+  fx_out=$(cd "${FX}/refuse-${fx_script}" && fx_run "${FX_SRC}/${fx_script}.sh" \
+    "${fx_args[@]}"); fx_rc=$?
+  fx_beside=$(fx_skills "${FX}/refuse-${fx_script}/--dry-run/.claude/skills")
+  FX_SETUP="; in a folder named --dry-run beside the caller: ${fx_beside}"
+  fx_measure
+  fx_ok=0
+  [ "${fx_rc}" -ne 0 ] && [ "${fx_rc}" -ne 99 ] \
+    && [ "${FX_DELTA}" -eq 0 ] && [ "${FX_HOME_DELTA}" -eq 0 ] \
+    && [ $((FX_OWN + FX_NAMED + FX_STRAYED + fx_beside)) -eq 0 ] && fx_ok=1
+  fx_verdict "[refuse:missing-folder] ${fx_script}.sh given --workspace-root without a folder stops, changes none of the account's files and deploys no skill" "${fx_ok}"
+done
+
+# An install has no variable for the workspace root, while update.sh and doctor.sh read one. A
+# caller who gives it as a variable must not get an install into the account: the script stops
+# and names the flag. That holds with and without a config root in a variable, and for the setup
+# script started directly. Without one, the advice has to name --config-root too, or following it
+# would still reach the application's own folder.
+for fx_case in "install.sh both" "install.sh workspace" "docs/scripts/setup-workspace.sh both"; do
+  fx_script="${fx_case% *}"
+  fx_home "var-$(basename "${fx_script}" .sh)-${fx_case##* }"
+  fx_config "${FX_CFG}" "${FX_APP}"
+  FX_ENV=("PMO_PLATFORM_WORKSPACE_ROOT=${FX_WS}")
+  [ "${fx_case##* }" = both ] && FX_ENV+=("PMO_PLATFORM_CONFIG_ROOT=${FX_CFG}")
+  fx_out=$(fx_run "${REPO_ROOT}/${fx_script}" --source-repo "${REPO_ROOT}" --non-interactive); fx_rc=$?
+  fx_measure
+  fx_ok=0
+  [ "${fx_rc}" -eq 64 ] && [ "${FX_DELTA}" -eq 0 ] && [ "${FX_HOME_DELTA}" -eq 0 ] \
+    && [ ! -e "${FX_HOME}/Claude" ] && [ $((FX_OWN + FX_NAMED)) -eq 0 ] \
+    && grep -qF -- "--workspace-root '${FX_WS}'" <<<"${fx_out}" && fx_ok=1
+  if [ "${fx_case##* }" = workspace ]; then
+    grep -qF -- "--config-root" <<<"${fx_out}" || fx_ok=0
+  fi
+  fx_verdict "[refuse:workspace-variable] ${fx_script##*/} given the workspace root only as a variable (${fx_case##* }) stops, changes none of the account's files and names the flag" "${fx_ok}"
+done
+
+# The ordinary case, which must not change. The account's config names a base that is not the
+# default place, so a skill landing there proves the config was read.
+fx_home default
+fx_config "${FX_HOME}/.config/pmo-platform" "${FX_APP}"
+fx_out=$(cd "${REPO_ROOT}" && fx_run core/deploy/deploy.sh --deploy pmo-qa-auditor); fx_rc=$?
+fx_measure
+fx_ok=0; [ "${fx_rc}" -eq 0 ] && [ "${FX_NAMED}" -gt 0 ] && [ "${FX_DELTA}" -eq 0 ] && fx_ok=1
+fx_verdict "[default:no-flags] with no root flags a deploy still goes to the install base the account's config names" "${fx_ok}"
+
+# The everyday form of it: the config names the application's own folder, and the skill has to
+# land there. Only here could the guard for that folder step in by mistake.
+fx_home everyday
+fx_out=$(cd "${REPO_ROOT}" && fx_run core/deploy/deploy.sh --deploy pmo-qa-auditor); fx_rc=$?
+fx_measure
+fx_ok=0
+[ "${fx_rc}" -eq 0 ] && [ "$(fx_skills "${FX_DECOY}/${FX_SESSION_REL}")" -gt 0 ] && fx_ok=1
+fx_verdict "[default:application] with no root flags a deploy still goes to the application's own folder when the account's config names it" "${fx_ok}"
+
+# Nor must a deploy root on its own: that is the documented install into another workspace, and
+# the account's application still gets its copy. The default place moves with the deploy root,
+# so a skill at the decoy proves that the account's config was read and no guard stepped in.
+fx_home other
+FX_ENV=("PMO_PLATFORM_DEPLOY_ROOT=${FX_WS}")
+fx_out=$(cd "${REPO_ROOT}" && fx_run core/deploy/deploy.sh --deploy pmo-qa-auditor); fx_rc=$?
+fx_measure
+fx_ok=0
+[ "${fx_rc}" -eq 0 ] && [ "${FX_OWN}" -gt 0 ] \
+  && [ "$(fx_skills "${FX_DECOY}/${FX_SESSION_REL}")" -gt 0 ] && fx_ok=1
+fx_verdict "[default:other-workspace] with only a deploy root set a deploy still goes to the install base the account's config names" "${fx_ok}"
 
 # --- Summary ---
 printf '\n======================================================================\n'

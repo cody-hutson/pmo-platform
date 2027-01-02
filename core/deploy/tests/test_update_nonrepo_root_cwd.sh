@@ -140,7 +140,7 @@ operator_organization = "Test Org"
 [paths]
 claude_workspace_root = "${SBX}/ws"
 operator_homedir_path = "${SBX}/home"
-cowork_install_path = "/tmp/test-cowork"
+cowork_install_path = "${SBX}/cowork"
 pmo_platform_repo_name = "pmo-platform"
 
 [platform]
