@@ -642,7 +642,7 @@ artifacts. Key trackers:
 - Entries: TR-### with date, meeting type, project, participants, tags, 3-sentence summary, file path
 - **Auto-write:** Register entries are added when the File Router processes a transcript.
   The register entry itself is auto-written, and so are any carry-forward tracker updates
-  triggered by the transcript content. Only Document Tier 1 changes, and chained writes outside `cascade_scope`, wait for approval.
+  triggered by the transcript content. Document Tier 1 changes, and chained writes outside `cascade_scope`, wait for approval. The Lifecycle-State Precondition of Step 5 still applies to every write.
 
 ### RAID Log
 - File: `[Project]_RAID_Log.csv`
