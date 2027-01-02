@@ -2,7 +2,7 @@
 name: comms-writer
 description: >
   The voice of the PMO — produces audience-calibrated, ready-to-send communications. Covers email, Teams, Confluence, exec briefs, meeting agendas, escalation drafts, recaps, and status updates. Use when drafting any stakeholder communication. Triggers: "draft an update for [audience]", "write the exec brief", "prepare the agenda", "send the escalation email", "write the recap", "put together a message", "write a Teams post."
-version: v7.09
+version: v7.11
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -94,7 +94,7 @@ This skill produces **6 primary PMO-unique communication types** (below). Two fu
 
 If this invocation was chained from ppm-agent — detected when the Skill-tool `args` string carries a chained-invocation signal in **either** encoding defined at [OPERATIONS.md § Skill Chaining Protocol](../../OPERATIONS.md) → *Chained-invocation arg encoding*: the legacy token `chained=true`, or a JSON object whose `chained` key is `true` — read the `mode` value from the same `args` string (`mode=<value>` in the legacy form; pre-filled from the Handoff Manifest action entry) and skip directly to Step 4.
 
-> **Live chain-skip.** comms-writer IS on the 4-skill cascade allowlist (per Skill Chaining Protocol rule C7 — PPM `[COMMS]` + complete context → comms-writer (Tier 2 draft)). See [§ Chained Invocation Contract](#chained-invocation-contract) below for the full integration: upstream invokers, chained-context pre-fill from the Handoff Manifest, and `chained=true` arg semantics. When chained, AUQ is suppressed per the Contract's suppress-opening-AskUserQuestion clause; the draft is produced per the Handoff Manifest's `what` field and stays Tier 2 (draft) until the user approves the send per rule C4.
+> **Live chain-skip.** comms-writer IS on the 4-skill cascade allowlist (per Skill Chaining Protocol rule C7 — PPM `[COMMS]` + complete context → comms-writer (Document Tier 1 draft)). See [§ Chained Invocation Contract](#chained-invocation-contract) below for the full integration: upstream invokers, chained-context pre-fill from the Handoff Manifest, and `chained=true` arg semantics. When chained, AUQ is suppressed per the Contract's suppress-opening-AskUserQuestion clause; the draft is produced per the Handoff Manifest's `what` field and stays an unsent Document Tier 1 draft until the user approves the send per rule C4.
 
 ### Step 2 — Apply trigger-match heuristic
 
@@ -501,7 +501,8 @@ Cowork `Skill` tool without an intervening user prompt.
 
 **Upstream invokers.** ppm-agent. No other skill invokes this skill as part of auto-cascade.
 
-**Allowlist trigger pair (C7).** PPM `[COMMS]` + complete context → comms-writer (Tier 2 draft).
+**Allowlist trigger pair (C7).** PPM `[COMMS]` + complete context → comms-writer
+(Document Tier 1 draft only).
 Tier 1 stakeholder-facing sends still require explicit user approval per C4 — auto-cascade
 produces the draft, the user approves before send.
 
@@ -960,7 +961,7 @@ structural conformance and content quality.
   approved this work." The draft→send boundary is invisible at the text layer (the
   same words serve both states), so the draft authorization generalizes across it,
   and "READY FOR SEND" drifts from a readiness verdict into permission language.
-- **Mitigation:** Terminate every chained invocation at the Tier 2 draft: readiness
+- **Mitigation:** Terminate every chained invocation at the Document Tier 1 draft: readiness
   verdict plus a send-pending note naming the user as the send authority ("READY FOR
   SEND — awaiting your approval per the C4 Tier gate; nothing has been sent"). Never
   narrate a send as done or scheduled, never trigger further cascade at depth 0 (no

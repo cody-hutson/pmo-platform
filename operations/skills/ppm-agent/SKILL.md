@@ -2,7 +2,7 @@
 name: ppm-agent
 description: >
   The strategic brain of the PMO — reads any project artifact and pushes every actionable item toward resolution. Use when uploading transcripts, asking about project status, needing decisions framed, or requesting risk assessment. Triggers: "review this", "what's the state of [project]", "process this transcript", "triage this", "what needs my attention", "what actions came out of this", "what needs to surface."
-version: v7.09
+version: v7.11
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -232,12 +232,15 @@ approval, or surfaces for triage:
 |---|---|---|---|
 | **auto-write** | Section 3 *operational-tracker updates* + Section 8 `TRACKER_UPDATE` blocks targeting Document Tier 2 trackers (Daily Status Log, Communications Tracker, Open Meetings Tracker, carry-forward), Section 8.6 Impact Matrix | Document Tier 2 | flows without a per-output approval prompt; confirmed in-response (Write-first-speak-second) |
 | **approval** | Section 3 *RAID / stakeholder-facing* updates + any Section 8 `TRACKER_UPDATE` targeting the **RAID Log** (`R-PPM-###`) or a stakeholder artifact + Section 5 decisions that mutate a Tier-1 record | Document Tier 1 | **stops for operator approval** before write (the Stakeholder-Review stage) |
-| **user-triage** | Section 4 (Items Requiring Your Action) + the `[…]` follow-up tags PPM emits (the action-item class) | n/a — surfaced only | **surfaced for operator disposition, NEVER auto-logged** (the Action-Triage stage) |
+| **user-triage** | Section 4 (Items Requiring Your Action) + the `[…]` follow-up tags PPM emits (the action-item class) | n/a — surfaced only | **surfaced for operator disposition, NEVER auto-logged**, unless an allowed chain (C7) takes the tag (the Action-Triage stage) |
 
 The boundary: **operational tracker updates auto-write; RAID-Log and stakeholder-facing changes
-require approval; action items surface for triage and are never auto-logged on the operator's
-behalf.** This is the same tiering the OPERATIONS.md transcript protocol defines — PPM tags its
-output to it; it does not invent a parallel classification.
+require approval; action items raised as follow-up tags or Section 4 items surface for triage and
+are never auto-logged on the operator's behalf, unless an allowed chain (C7) takes the tag.** Work
+that goes out as a `TRACKER_UPDATE` block, such as a meeting follow-up with an owner and a
+deadline, is a tracker update and follows the first two rows instead. This is the same tiering
+the OPERATIONS.md transcript protocol defines — PPM tags its output to it; it does not invent a
+parallel classification.
 
 ### 1. Executive narrative (6–10 lines)
 Decision-grade summary. What happened, what it means, what needs to happen next. A busy
@@ -394,9 +397,9 @@ TRACKER_UPDATE:
 ```
 
 Multiple updates are grouped into a single `TRACKER_UPDATES:` block. The Tracker Manager
-skill (when available) consumes these instructions to produce a consolidated change summary
-for user approval. When Tracker Manager is not available, present updates inline for the
-TPM to apply manually.
+skill (when available) consumes these instructions: it writes operational tracker updates and
+confirms them, and presents Document Tier 1 changes in a change summary for user approval. When
+Tracker Manager is not available, present updates inline for the TPM to apply manually.
 
 ### 8.5. Artifact gap detection
 
@@ -632,8 +635,9 @@ never re-derive an authoritative value the source entity owns:**
 
 The emission rides the existing § 8.7 `TRACKER_UPDATE` carrier — no new mechanism. PPM Agent
 **emits** the rollup; the composed `PORTFOLIO.md` write-back is staged by `weekly-status-rollup`
-Section 6 (human-in-the-loop) — PPM Agent **never** writes into `projects/`. The evidence gate
-binds unchanged: a source value that is `[ASSUMPTION – CONFIRM]` is surfaced as a Section-5
+Section 6 (human-in-the-loop) — PPM Agent **never** writes the rollup or `PORTFOLIO.md` itself.
+That limit is about this rollup only: a project's tracker updates and staged artifacts are written
+under `projects/`, by Document Tier. The evidence gate binds unchanged: a source value that is `[ASSUMPTION – CONFIRM]` is surfaced as a Section-5
 "Decisions needed" line, not emitted.
 
 ### 9. Proactive next steps
@@ -707,7 +711,7 @@ HANDOFF_MANIFEST:
       dependencies: []                  # list of action_ids that must precede this
       dependency_satisfied: true        # bool; computed from dependencies[] state
       evidence_quality: "[SOURCE]"      # [SOURCE] | [INFERRED] | [ASSUMPTION – CONFIRM]
-      cascade_scope: "tier-2-draft"     # tier-2-only | tier-1-draft | none
+      cascade_scope: "tier-1-draft"     # tier-2-only | tier-1-draft | none
       auto_invoke: true                 # computed: true iff C1–C7 all satisfied
       chain_skip_askuserquestion: true  # receiving skill suppresses opening AskUserQuestion; corresponds to arg token `chained=true` (contract owned by the Mode Selection Protocol)
       deadline: "2026-04-21"            # ISO date or null
@@ -789,8 +793,9 @@ normal modes.
 ## Follow-up tags
 
 When you identify work that requires specialist depth beyond your scope, tag it for the
-appropriate downstream skill. Tags are informational — they tell the TPM which skill to
-invoke next. Read `references/follow-up-tags.md` for the full taxonomy.
+appropriate downstream skill. A tag tells the TPM which skill to invoke next. When its Section 10
+entry meets every rule C1–C7, that skill is invoked automatically instead. Read
+`references/follow-up-tags.md` for the full taxonomy.
 
 | Tag | Routes to | Use when |
 |-----|-----------|----------|

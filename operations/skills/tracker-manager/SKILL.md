@@ -1,8 +1,8 @@
 ---
 name: tracker-manager
 description: >
-  Generic update engine for all operational trackers in 3-Operations/. Receives TRACKER_UPDATE instructions, validates against schemas, and produces a consolidated change summary for user approval before writing. Triggers: "update the trackers", "sync the trackers", "apply these changes", "process tracker updates", "consolidate updates", "consolidate tracker updates."
-version: v7.09
+  Generic update engine for all operational trackers in 3-Operations/. Receives TRACKER_UPDATE instructions, validates against schemas, and consolidates the changes: writes Document Tier 2 updates and confirms them, and presents Document Tier 1 updates for user approval before writing. Triggers: "update the trackers", "sync the trackers", "apply these changes", "process tracker updates", "consolidate updates", "consolidate tracker updates."
+version: v7.11
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -21,8 +21,8 @@ those decisions and hand you structured update instructions. Your job is to:
 
 1. **Validate** that each update instruction is well-formed and targets a real tracker field
 2. **Consolidate** all updates from a processing run into a single change summary
-3. **Present** the change summary to the user for approval
-4. **Execute** approved changes with proper evidence labeling and change logging
+3. **Present** the Document Tier 1 changes (RAID Log, stakeholder-facing documents) to the user for approval
+4. **Execute** the changes — Document Tier 2 without waiting for approval, Document Tier 1 once approved — with proper evidence labeling and change logging
 5. **Log** rejections for pattern learning
 
 You are the write-side complement to the PPM Agent's read-side analysis. Together you form
@@ -253,14 +253,15 @@ without waiting for approval.
 
 ### Step 4: Present for Approval
 
-Present the consolidated change summary to the user. The user can:
+Present the consolidated change summary to the user. For the changes in it that need approval, the
+user can:
 
 - **Approve all**: All changes are written
 - **Approve selectively**: Check/uncheck individual changes
 - **Reject with reason**: Provide feedback on why a change is wrong
 - **Modify before applying**: Adjust a field value before writing
 
-### Step 5: Execute Approved Changes
+### Step 5: Execute Changes
 
 **Lifecycle-State Precondition (runs first, before any Read/Apply below).** Before writing to a
 target artifact, validate that it is still a live document. This reads the artifact's existing
@@ -285,7 +286,7 @@ state from the co-located project context (PROJECT.md artifact registry) where a
 `unknown → flag` — do not crash on "no YAML in a `.csv`." Full method documented in
 `references/tracker-schemas.md` § Tracker Integrity Rules.
 
-For each approved change:
+For each change to write (an auto-write update, or a change the user approved):
 
 1. **Read** the current tracker file
 2. **Apply** the change:
@@ -638,8 +639,8 @@ artifacts. Key trackers:
 - File: `[Project]_Transcript_Register.md`
 - Entries: TR-### with date, meeting type, project, participants, tags, 3-sentence summary, file path
 - **Auto-write:** Register entries are added when the File Router processes a transcript.
-  The register entry itself is auto-written; but any carry-forward tracker updates triggered
-  by the transcript content still require approval.
+  The register entry itself is auto-written, and so are any carry-forward tracker updates
+  triggered by the transcript content. Only Document Tier 1 changes wait for approval.
 
 ### RAID Log
 - File: `[Project]_RAID_Log.csv`
@@ -730,7 +731,7 @@ NEXT: [any follow-up actions needed]
 
 This skill is framed as "NOT deciding what should change" — the PPM Agent upstream makes
 those decisions. However, the skill still produces **decision-class outputs** at multiple
-points: the consolidated change summary presented for user approval, rejection
+points: the Document Tier 1 changes presented for user approval, rejection
 explanations that identify evidence gaps requiring user action, validation errors that
 block updates, rejection patterns (proposals for PPM learning), and the `NEXT: [follow-up
 actions needed]` field. Every decision-class item must carry a **reversibility tier**
@@ -738,14 +739,14 @@ paired with a **confidence level** per `core/specs/reversibility-protocol.md`.
 
 **Decision-class outputs in this skill:**
 
-- Step 4 (Present for Approval) — consolidated change summary proposed to the user for selective approval / rejection / modification.
+- Step 4 (Present for Approval) — the changes in the summary that need approval, proposed to the user for selective approval / rejection / modification.
 - Step 6 (Log Rejections) — rejection pattern notes proposed as learning for future PPM runs.
 - Output Format `REJECTED` section — per-rejection reason plus, where applicable, a proposal for what would satisfy the rule (e.g., what evidence a CLOSE rejected for Evidence Gate would need).
 - Output Format `VALIDATION ERRORS` section — per-error gap statement pointing to the action the upstream caller must take to make the instruction applicable.
 - Output Format `NEXT:` field — follow-up actions needed that the user or upstream skill must act on.
 - Evidence Gate Enforcement outputs — CLOSE rejections with specific evidence-needed statements that the user is expected to address before re-submission.
 
-Note on scope: the act of *executing* approved Tier 2 writes is not itself a decision-class output (it is execution of an already-approved decision). But the *proposal* to apply a Tier 1 update, the rejection of a Tier 2 update, and the NEXT follow-up list are all decision-class.
+Note on scope: the act of *executing* Tier 2 writes is not itself a decision-class output (they auto-write, so nobody is asked to decide). But the *proposal* to apply a Tier 1 update, the rejection of a Tier 2 update, and the NEXT follow-up list are all decision-class.
 
 **Tier vocabulary (undo threshold + stakeholder impact):**
 
@@ -759,7 +760,7 @@ Note on scope: the act of *executing* approved Tier 2 writes is not itself a dec
 - Inline: `Recommendation (MODERATE · confidence: HIGH): <text>` — e.g., on an Evidence-Gate CLOSE rejection or a NEXT follow-up.
 - Trailing: `<text> [MODERATE · confidence: HIGH]` — e.g., on a validation error or rejection pattern.
 - Structured column: tier value in a `Reversibility` or `Tier` column of the APPLIED / REJECTED / VALIDATION ERRORS table in the TRACKER MANAGER REPORT.
-- Structured frame: tier value populated alongside each entry in the consolidated change summary presented for approval (Step 4).
+- Structured frame: tier value populated alongside each change in the summary that needs approval (Step 4).
 
 Confidence values: `HIGH` / `MEDIUM` / `LOW`. Reversibility is *what-if-wrong cost*;
 confidence is *how-likely-wrong*. Both travel together. A HIGH-confidence IRREVERSIBLE
@@ -776,7 +777,7 @@ worked examples, and G4 gate algorithm.
 
 These rules are inherited from OPERATIONS.md and apply to all PMO skills. See OPERATIONS.md for canonical definitions.
 
-- **Push-to-resolve:** When processing tracker updates, validate, consolidate, and present the complete change summary in a single pass. Don't just validate — produce the ready-to-approve change package.
+- **Push-to-resolve:** When processing tracker updates, validate, consolidate, and present the complete change summary in a single pass. Don't just validate — write the Document Tier 2 updates, and have the Document Tier 1 changes ready to approve.
 - **Max 5 clarifying questions:** Ask at most 5 questions per invocation. Everything else becomes a labeled assumption with `[ASSUMPTION – CONFIRM]` and a proposed answer.
 - **Principal contributor standard:** Output should match what a senior PMO professional would produce — accurate, judgment-driven, actionable.
 - **Dual-Framing Bridge (conditional):** When updating trackers for dual-framing co-managed projects, ensure milestone-level entries include both Agile and Waterfall framing where applicable. Only produce dual Agile/Waterfall framing when the project's PROJECT.md has `dual_framing_enabled: true`. Do not generate dual-framing outputs for single-framing projects. When `delivery_approach` is a 2-element array `[A, B]` (the Hybrid-Two form per project-schema §6.5), read it as a list value rather than a string — do not mis-parse the list as a single archetype name.
@@ -929,7 +930,7 @@ structural conformance and content quality.
   consume its emitted TRACKER_UPDATES block on the return path. If the user
   insists on direct processing, first render the proposed changes AS a
   TRACKER_UPDATE block — evidence field populated per entry — then run the
-  normal validate → consolidate → approve cycle against it rather than writing
+  normal validate → consolidate → classify by Document Tier cycle against it rather than writing
   from impression.
 - **Principal response vs. junior response:** Principal returns "this needs the
   read-side first" and comes back with a change summary sourced from
