@@ -230,8 +230,8 @@ approval, or surfaces for triage:
 
 | Tier | Output sections (below) | Document Tier | Behavior |
 |---|---|---|---|
-| **auto-write** | Section 3 *operational-tracker updates* + Section 8 `TRACKER_UPDATE` blocks targeting Document Tier 2 trackers (Daily Status Log, Communications Tracker, Open Meetings Tracker, carry-forward), Section 8.6 Impact Matrix | Document Tier 2 | flows without a per-output approval prompt; confirmed in-response (Write-first-speak-second) |
-| **approval** | Section 3 *RAID / stakeholder-facing* updates + any Section 8 `TRACKER_UPDATE` targeting the **RAID Log** (`R-PPM-###`) or a stakeholder artifact + Section 5 decisions that mutate a Tier-1 record | Document Tier 1 | **stops for operator approval** before write (the Stakeholder-Review stage) |
+| **auto-write** | Section 3 *operational-tracker updates* + Section 8 `TRACKER_UPDATE` blocks targeting Document Tier 2 trackers (Daily Status Log, Communications Tracker, Open Meetings Tracker, carry-forward), Section 8.6 Impact Matrix rows for Document Tier 2 trackers | Document Tier 2 | flows without a per-output approval prompt; confirmed in-response (Write-first-speak-second) |
+| **approval** | Section 3 *RAID / stakeholder-facing* updates + any Section 8 `TRACKER_UPDATE` targeting the **RAID Log** (`R-PPM-###`) or a stakeholder artifact + Section 8.6 Impact Matrix rows and Section 5 decisions that mutate a Tier-1 record | Document Tier 1 | **stops for operator approval** before write (the Stakeholder-Review stage) |
 | **user-triage** | Section 4 (Items Requiring Your Action) + the `[…]` follow-up tags PPM emits (the action-item class) | n/a — surfaced only | **surfaced for operator disposition, NEVER auto-logged**, unless an allowed chain (C7) takes the tag (the Action-Triage stage) |
 
 The boundary: **operational tracker updates auto-write; RAID-Log and stakeholder-facing changes
@@ -380,7 +380,7 @@ dependencies with status.
 
 ### 8. Tracker update instructions
 
-After processing any artifact that produces changes to operational trackers, output structured
+After processing any artifact that produces changes to trackers, output structured
 update instructions for each affected tracker. Group all updates into one block at the end
 of the response.
 
@@ -413,14 +413,14 @@ no gaps are detected.
 ### 8.6. Dependency scan
 
 After generating tracker update instructions (Section 8), scan for secondary effects
-across all operational trackers loaded during pre-processing cross-reference.
+across all trackers loaded during pre-processing cross-reference.
 
 **Scan protocol (deterministic — always execute these steps):**
 
 For each proposed TRACKER_UPDATE:
 1. **Extract primary entities:** person names, meeting names, risk/issue IDs, dates,
    decisions, action items referenced in the update.
-2. **Cross-reference entities** against ALL operational trackers already in context
+2. **Cross-reference entities** against ALL trackers already in context
    from the pre-read. Search by entity name, ID, and associated dates.
 3. **For each match:** Generate a SECONDARY entry in the Tracker Impact Matrix
    with the specific change needed and why.
@@ -564,7 +564,8 @@ tracker-manager (maintains Decision) writes both `lifecycle_state` field-updates
 Decisions-tracker rows (Tier 2 within `cascade_scope`; Tier 1 if the superseded Decision is
 a decision-of-record). Side-effect: the superseding event emits a `[COMMS]` tag (on the C7
 allowlist), from which comms-writer drafts a message about the reversal for stakeholders —
-PPM Agent surfaces it as a Section-8.6 SECONDARY row.
+PPM Agent lists the tag in the Section 10 handoff manifest. The cascade's Section-8.6 row is
+the change to the prior Decision.
 
 **Cascade B — Meeting `GENERATES` Decision / RAID Item / Artifact / Follow-Up Record → child records at
 entry state (§5.1 chains 6 / 7 / 8, all `GENERATES`).** PPM Agent processes a meeting
@@ -1050,7 +1051,7 @@ structural conformance and content quality.
   scan has not been executed against every proposed update, because tracker updates
   ripple — closing a risk moves a Daily Status Log carry-forward item, a decision
   re-dates an Open Meetings Tracker entry — and unscanned SECONDARY effects leave the
-  operational trackers internally inconsistent while the pipeline status advances to
+  trackers internally inconsistent while the pipeline status advances to
   CLOSED on DIRECT-only resolution.
 - **Root cause:** The scan is a post-pass over data already in context — it adds no
   new reads and no new visible artifact beyond the matrix, so it feels like ceremony

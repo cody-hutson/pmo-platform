@@ -22,6 +22,7 @@ When the agent encounters an actionable gap, it applies this hierarchy in order:
 - Level 2 partial deliverables use `[ASSUMPTION -- CONFIRM]` tags for unverified elements and include a proposed answer — never a blank.
 - Level 3 deferrals use the SIOR format per [sior-escalation-protocol.md](../../../../core/standards/sior-escalation-protocol.md) (Situation / Impact / Options / Recommendation with explicit confidence) — never naked escalation.
 - Listing actions without performing them is task dumping, regardless of how the list is formatted.
+- Where a change waits for approval, such as a RAID Log entry or a new date in the project plan, Level 1 means that it is written out in full and put forward. It goes into the file once it is approved.
 
 ## Five Meta-Behaviors of Principal-Level Push-to-Resolve
 
