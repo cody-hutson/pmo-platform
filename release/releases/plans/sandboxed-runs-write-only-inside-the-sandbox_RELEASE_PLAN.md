@@ -616,7 +616,7 @@ CHEAP, confidence HIGH: one revert of the merge commit restores the code, with n
 
 - **After the merge:** the usual `./update.sh`, and nothing else. It behaves as before for anyone who sets no root.
 - **If you keep both variables set for your everyday workspace,** your next update puts the skills in that workspace's `.claude/skills` and no longer in `~/.claude/skills`. It leaves the application's copy alone and prints the notice. To keep the old behavior, set `PMO_PLATFORM_DEPLOY_ROOT` to your home folder. To move to the new one, set it to the workspace, so that `doctor.sh` looks there too.
-- **Only `PMO_PLATFORM_WORKSPACE_ROOT` set:** nothing changes for an update. `./install.sh` or `setup-workspace.sh` without `--workspace-root` stops when the variable names a folder other than `~/Claude`, and shows the flag to add.
+- **Only `PMO_PLATFORM_WORKSPACE_ROOT` set:** nothing changes for an update. `./install.sh` or `setup-workspace.sh` without `--workspace-root` stops when the variable names a folder other than `~/Claude`, and shows the flag to add. That holds for the maintenance calls of `setup-workspace.sh` too, `--refresh-hooks`, `--restore-hooks` and `--list-hook-snapshots` among them. Before, they worked on `~/Claude` without a word.
 - **The install suite can run on a real account** from the merge on, through its runner. A member started by itself, with the config variable exported, can still write where that config points. That is follow-up F-6.
 - **CI:** the new checks add about 9 runner minutes to a pull request, 2.9 in each of the three places that run them. No limit changes.
 - **Carried forward:** the follow-ups F-1 to F-8 above, for the Stage 13 sweep. #8147 and #9933 stay open.

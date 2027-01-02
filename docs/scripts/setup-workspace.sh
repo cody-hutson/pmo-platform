@@ -557,11 +557,12 @@ parse_argv() {
   # update.sh and doctor.sh read PMO_PLATFORM_WORKSPACE_ROOT; an install doesn't. Ignored in
   # silence, a sandbox given by variables would be set up in the default workspace, and
   # install.sh would go on to deploy into the account's own skills. So stop, unless the flag
-  # decides or the variable names the default anyway. Every install entry comes through here.
+  # decides or the variable names the default anyway. Every install entry comes through here,
+  # and so do the maintenance calls (--refresh-hooks and its like), which act on a workspace too.
   if [ -n "${ws_var}" ] && [ "${ws_flag}" -eq 0 ]; then
     case "${ws_var}" in /*) ;; *) ws_var="${PWD}/${ws_var}" ;; esac
     if [ "${ws_var%/}" != "${DEFAULT_WORKSPACE_ROOT}" ] && [ ! "${ws_var}" -ef "${DEFAULT_WORKSPACE_ROOT}" ]; then
-      err "PMO_PLATFORM_WORKSPACE_ROOT is set, but an install takes its workspace root from the flag only."
+      err "PMO_PLATFORM_WORKSPACE_ROOT is set, but this script takes its workspace root from --workspace-root only."
       err "To use that folder, add: --workspace-root '${ws_var}'"
       if [ "${CONFIG_ROOT}" = "${HOME}/.config/pmo-platform" ]; then
         err "For a sandbox, add --config-root with a folder in it too. Without that flag your own config is used, and install.sh also updates your application's own skills."
