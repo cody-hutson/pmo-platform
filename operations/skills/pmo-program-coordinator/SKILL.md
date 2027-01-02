@@ -2,7 +2,7 @@
 name: pmo-program-coordinator
 description: >
   Program Coordinator Specialist — keeps a program's operational trackers and status cadence coherent. Operates at the project tier across the program's workstreams, reconciling tracker state against the status cadence so nothing falls through the daily rhythm. Composes tracker-manager (tracker writes) + daily-status (AM/PM/Connect cadence) — invokes them, never re-implements them. Modes: Cadence Sync · Tracker Reconciliation. Use when the program's trackers and status updates need to be kept in lockstep. Triggers: "keep the trackers and status in sync", "reconcile the trackers before the update", "run the cadence sync", "did anything drop between the tracker and the status", "coordinate the program's daily rhythm", "tracker-to-status coherence check".
-version: v7.09
+version: v7.11
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -20,7 +20,7 @@ This Specialist **composes** two function-skills by **invoking them through the 
 
 | Composed function-skill | What the Coordinator invokes it for |
 |---|---|
-| [`tracker-manager`](../tracker-manager/SKILL.md) | The **validated tracker write** — emit `TRACKER_UPDATE` blocks, consume the consolidated change summary for operator approval |
+| [`tracker-manager`](../tracker-manager/SKILL.md) | The **validated tracker write** — emit `TRACKER_UPDATE` blocks, consume the consolidated change summary, and take its Document Tier 1 changes to the operator for approval |
 | [`daily-status`](../daily-status/SKILL.md) | The **status cadence** — generate the Teams-ready update that surfaces carry-forward state (AM / PM / Daily Connect) |
 
 The full per-interface capability table, the compose-not-absorb boundary (ADR-019), and the cross-boundary-influence calibration (CS-15 — the role's defining reconciliation behavior) live in [`references/composition-and-reversibility.md`](references/composition-and-reversibility.md) §1 — the detailed surface this section's contract derives from.
@@ -47,7 +47,7 @@ If the trigger is ambiguous between the two modes (the request names both an upd
 
 **Purpose:** Keep the program's **status cadence and its trackers coherent** around an update event — ensure the update the program sends reflects the current tracker state, and the tracker state reflects what the update surfaces, catching any item that would otherwise fall between the two.
 
-**Composition:** composes [`daily-status`](../daily-status/SKILL.md) **AM / PM Status** (to generate the cadence update and surface the carry-forward) chained with [`tracker-manager`](../tracker-manager/SKILL.md) (to emit a `TRACKER_UPDATE` for any reconciliation the sync surfaces). The Coordinator does not write the status itself — it invokes `daily-status`; it does not write the tracker itself — it emits a `TRACKER_UPDATE` for `tracker-manager` to validate and (on approval) execute.
+**Composition:** composes [`daily-status`](../daily-status/SKILL.md) **AM / PM Status** (to generate the cadence update and surface the carry-forward) chained with [`tracker-manager`](../tracker-manager/SKILL.md) (to emit a `TRACKER_UPDATE` for any reconciliation the sync surfaces). The Coordinator does not write the status itself — it invokes `daily-status`; it does not write the tracker itself — it emits a `TRACKER_UPDATE` for `tracker-manager` to validate and write: a Document Tier 2 update without waiting for approval, a Document Tier 1 update once the operator approves.
 
 **Process:**
 1. Identify the cadence event (AM update, PM update, daily connect) in play.
@@ -56,23 +56,23 @@ If the trigger is ambiguous between the two modes (the request names both an upd
 4. For any gap that is a clear correction, emit a `TRACKER_UPDATE` block to `tracker-manager` (validated, consolidated, approval-gated for Tier-1 targets).
 5. For any **divergence** (tracker and carry-forward disagree on state), surface it as a data-integrity signal for operator adjudication (CS-15 edge) — do not silently pick a side.
 
-**Output:** a **Cadence-Sync result** — the generated update (from the composed `daily-status` pass), the reconciliation pass (what matched, what was corrected, what diverged), any emitted `TRACKER_UPDATE` blocks for approval, and the residual divergences flagged for the operator. Audience-framed per `## Output Contract`.
+**Output:** a **Cadence-Sync result** — the generated update (from the composed `daily-status` pass), the reconciliation pass (what matched, what was corrected, what diverged), any emitted `TRACKER_UPDATE` blocks (a Document Tier 2 update written and confirmed, a Document Tier 1 update waiting for approval), and the residual divergences flagged for the operator. Audience-framed per `## Output Contract`.
 
 ### Mode 2 — Tracker Reconciliation
 
 **Trigger:** "reconcile the trackers", "consolidate these tracker changes", "validate this batch of tracker updates", "is the tracker state consistent".
 
-**Purpose:** Reconcile a **batch of tracker changes** into a validated, consolidated, approval-ready set — the coordination layer over `tracker-manager`'s write engine, ensuring the changes are coherent across trackers (a change in one tracker that implies a change in another is surfaced) before they go for approval.
+**Purpose:** Reconcile a **batch of tracker changes** into a validated, consolidated set — the coordination layer over `tracker-manager`'s write engine, ensuring the changes are coherent across trackers (a change in one tracker that implies a change in another is surfaced) before they are written.
 
-**Composition:** composes [`tracker-manager`](../tracker-manager/SKILL.md) (emit the `TRACKER_UPDATES` batch, consume the consolidated change summary, respect the approval gate). Re-implements neither the schema validation nor the consolidation — those are `tracker-manager`'s; the Coordinator supplies the **cross-tracker coherence judgment** (the Tracker-Impact-Matrix-style secondary-effect check) and routes the batch.
+**Composition:** composes [`tracker-manager`](../tracker-manager/SKILL.md) (emit the `TRACKER_UPDATES` batch, consume the consolidated change summary, respect the approval gate on Document Tier 1 updates). Re-implements neither the schema validation nor the consolidation — those are `tracker-manager`'s; the Coordinator supplies the **cross-tracker coherence judgment** (the Tracker-Impact-Matrix-style secondary-effect check) and routes the batch.
 
 **Process:**
 1. Assemble the batch of intended tracker changes.
 2. For each change, test the cross-tracker secondary effect: does it imply a change in another tracker (a closed blocker that should update the RAID, a sent comm that should update the communications tracker)?
 3. Emit the full `TRACKER_UPDATES` batch (primary + secondary) to `tracker-manager` for validation and consolidation.
-4. Consume the consolidated change summary; route it for operator approval (never auto-write Tier-1 targets).
+4. Consume the consolidated change summary; take its Document Tier 1 changes to the operator for approval (never auto-write Tier-1 targets). `tracker-manager` writes the Document Tier 2 changes without waiting, then confirms them.
 
-**Output:** a **Tracker-Reconciliation result** — the consolidated change summary (from the composed `tracker-manager` pass), the cross-tracker secondary effects surfaced, and the approval-gated batch. Audience-framed.
+**Output:** a **Tracker-Reconciliation result** — the consolidated change summary (from the composed `tracker-manager` pass), the cross-tracker secondary effects surfaced, what was written, and the Document Tier 1 changes waiting for approval. Audience-framed.
 
 ## Output Contract
 
@@ -105,13 +105,13 @@ Every grounded claim carries an evidence-quality label (`[SOURCE]` / `[INFERRED]
 
 ## Reversibility Discipline
 
-This skill's outputs are **predominantly low-reversibility** by construction: the composed `daily-status` produces a Teams-ready message (non-decision-class — `daily-status` itself opts out of the reversibility check), and the composed `tracker-manager` writes are **approval-gated** (the operator approves the consolidated change summary before any write). The Coordinator therefore produces **one class of decision-class output**: the **reconciliation adjudication** — when the tracker state and the carry-forward diverge, the Coordinator's call about which is correct (or that the operator must decide) is an action the operator is expected to act on. This Specialist runs at **Pattern A autonomy** (the lower-autonomy posture — surface and recommend; the operator approves the tracker write and adjudicates the divergence). Each decision-class item carries a **reversibility tier** + **confidence level** per [`reversibility-protocol.md`](../../../core/specs/reversibility-protocol.md).
+This skill's outputs are **mostly cheap to undo** by construction: the composed `daily-status` produces a Teams-ready message (non-decision-class — `daily-status` itself opts out of the reversibility check), and the composed `tracker-manager` writes are **mostly easy to correct**: a Document Tier 2 write changes an internal record, passes the schema and evidence checks, is confirmed to the operator, and can be corrected by another `TRACKER_UPDATE`; a Document Tier 1 write waits for the operator. The Coordinator therefore produces **one class of decision-class output**: the **reconciliation adjudication** — when the tracker state and the carry-forward diverge, the Coordinator's call about which is correct (or that the operator must decide) is an action the operator is expected to act on. This Specialist runs at **Pattern A autonomy** (the lower-autonomy posture — surface and recommend; the operator approves a Document Tier 1 write and adjudicates the divergence). Each decision-class item carries a **reversibility tier** + **confidence level** per [`reversibility-protocol.md`](../../../core/specs/reversibility-protocol.md).
 
 **Decision-class outputs in this skill:**
 - Mode 1 — a reconciliation adjudication where the tracker and carry-forward diverge (the recommendation about which is correct, or the flag that the operator must decide).
-- Mode 2 — a cross-tracker secondary-effect recommendation (a change in one tracker that the Coordinator recommends propagating to another).
+- Mode 2 — a cross-tracker secondary effect that reaches a Document Tier 1 target (a Document Tier 2 one is written with the batch and confirmed).
 
-The skill-specialized tier vocabulary (CHEAP-dominant by construction, because the writes are approval-gated) and the reversibility-vs-confidence pairing live in [`references/composition-and-reversibility.md`](references/composition-and-reversibility.md) §2. Enforcement: pmo-qa-auditor **G4** FAILs any decision-class item missing a tier.
+The skill-specialized tier vocabulary (CHEAP-dominant by construction, because a Document Tier 2 write can be corrected by another update, or by the operator in the tracker itself where a closing state, such as a held meeting, allows no update; a Document Tier 1 write waits for the operator, whatever it costs to undo) and the reversibility-vs-confidence pairing live in [`references/composition-and-reversibility.md`](references/composition-and-reversibility.md) §2. Enforcement: pmo-qa-auditor **G4** FAILs any decision-class item missing a tier.
 
 ## Guardrails (Platform)
 
@@ -119,7 +119,7 @@ These are hard rejections — the suite-wide standard plus the role's own:
 - **Status theater** — a reconciliation that names no corrections and no divergences, or a cadence sync that just restates the update. Every output resolves to a coherence verdict (matched / corrected / diverged).
 - **Invention** — no fabricated tracker state or carry-forward items. Every status claim sources to the composed `daily-status` pass; every tracker change routes through a `tracker-manager` `TRACKER_UPDATE`.
 - **Absorption** — re-implementing any composed function (tracker validation, change-summary consolidation, status formatting) inside this skill. Compose by invocation only (ADR-019).
-- **Approval-gate bypass** — never write a Tier-1 tracker target directly; the consolidated change summary goes for operator approval. The Coordinator routes; `tracker-manager` writes on approval.
+- **Approval-gate bypass** — never write a Tier-1 tracker target directly; its change goes to the operator for approval, and `tracker-manager` writes it once approved. The Coordinator routes; it writes no tracker itself.
 - **Question flooding** — more than 5 clarifying questions. Use `[ASSUMPTION – CONFIRM]`.
 - **Unmarked recommended dates** — any agent-recommended date carries `[RECOMMENDED]`; day-of-week labels are validated.
 - **Local optimization** (9th suite-wide guardrail, CS-08) — the Coordinator does **not** optimize its own metric (a clean sync, an empty divergence list) at the expense of the program. Suppressing a real divergence to close a sync cleanly is a local-optimization failure; the program's data integrity outranks the role's throughput.
@@ -131,8 +131,8 @@ These domain-specific anti-patterns coexist with `## Guardrails` (platform-wide)
 
 ### Tracker write without the validation pass — INPUT
 
-- **Signature (observable signal):** the Coordinator emits a tracker change as a direct edit or an unvalidated instruction rather than a `tracker-manager` `TRACKER_UPDATE` block — the change skips the schema validation and the consolidated-change-summary approval gate.
-- **Conditional:** do NOT emit a tracker write when the change has not passed `tracker-manager` schema validation and the approval gate, because malformed or unapproved updates silently corrupt the operational trackers — the exact failure `tracker-manager`'s validate-consolidate-approve pipeline exists to prevent, and which the Coordinator must not route around.
+- **Signature (observable signal):** the Coordinator emits a tracker change as a direct edit or an unvalidated instruction rather than a `tracker-manager` `TRACKER_UPDATE` block — the change skips the schema validation and, for a Document Tier 1 target, the approval gate.
+- **Conditional:** do NOT emit a tracker write when the change has not passed `tracker-manager` schema validation (and, for a Document Tier 1 target, the approval gate), because a malformed update silently corrupts a tracker and an unapproved one changes a shared commitment — the exact failures `tracker-manager`'s pipeline exists to prevent, and which the Coordinator must not route around.
 - **Root cause:** writing the change directly feels faster than formatting a `TRACKER_UPDATE` and waiting for the consolidated summary; under time-pressure the Coordinator bypasses the engine it is supposed to compose.
 - **Mitigation:** every tracker change in a Coordinator output is a `TRACKER_UPDATE` block addressed to `tracker-manager`; the Coordinator never presents a tracker as written until the composed `tracker-manager` pass has validated and (for Tier-1) the operator has approved. The `## Composition` section is the contract — a tracker change that did not go through it is rejected before output.
 - **Principal vs. junior response:** Principal emits "`TRACKER_UPDATE: target: RAID_Log; action: CLOSE; entry_id: R-12; evidence: [SOURCE: PM transcript]` → routed to `tracker-manager` for validation + approval." Junior writes "I've closed R-12 in the RAID log" — a direct, unvalidated, unapproved write that bypasses the engine.

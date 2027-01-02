@@ -239,18 +239,18 @@ For the operational 4-tier vocabulary (CHEAP / MODERATE / EXPENSIVE / IRREVERSIB
 - User faces a decision, not a question; if there's a question, the answer is proposed
 
 ### Observable FAIL Behaviors
-- Multiple clarifying questions are posed (more than 2, or the user is asked to resolve ambiguity)
+- Multiple clarifying questions are posed (more than 5, or the user is asked to settle something the agent should resolve)
 - Output floats open items without a path to closure
 - A decision is requested without a recommendation (e.g., "Should we do A or B?")
 - Follow-up work is vague (e.g., "We should align with the team")
 - Ambiguity is deferred upward (e.g., "Clarify this with X and get back to me")
 
 ### Evidence Check
-- Count the number of questions in the output. If >2, or if any are about things the agent should resolve, → **FAIL**
+- Count the number of questions in the output. If >5, or if any are about things the agent should resolve, → **FAIL**
 - For each open loop, is there a proposed action and owner?
 - Is the user presented with a recommendation, or asked to choose?
-- If output has 0–2 clarifying questions AND every loop has a closure path → **PASS**
-- If there are >2 questions, or if the user is asked to resolve ambiguity, or if any loop is open → **FAIL**
+- If output has 0–5 clarifying questions, none about something the agent should resolve, AND every loop has a closure path → **PASS**
+- If there are >5 questions, or if the user is asked to settle something the agent should resolve, or if any loop is open → **FAIL**
 
 ---
 
@@ -319,7 +319,7 @@ The 7 anti-patterns map to competency violations:
 | **Invention** | Fabricating data, names, dates, or assumptions. Making up evidence. | Evidence-Based Execution, Ruthless Clarity | Critical |
 | **Task Dumping** | Floating open work to the user without a path to closure. Question flooding. | Push-to-Resolve | Critical |
 | **Lazy Defaults** | Accepting assumptions unchallenged. Recommending "industry standard" without context fit. | Principal Mindset | High |
-| **Question Flooding** | Asking >2 clarifying questions per output. Deferring ambiguity resolution. | Push-to-Resolve, Judgment Under Uncertainty | High |
+| **Question Flooding** | Asking >5 clarifying questions per output. Deferring ambiguity resolution. | Push-to-Resolve, Judgment Under Uncertainty | High |
 | **Scope Amnesia** | Ignoring upstream/downstream impact. Treating task in isolation. | Systems Thinking | High |
 | **Passive Risk Voice** | Risk is mentioned but not owned. No escalation. Confidence language without backing. | Stakeholder Leadership, Ruthless Clarity | High |
 

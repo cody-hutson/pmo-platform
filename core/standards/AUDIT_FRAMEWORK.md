@@ -114,7 +114,7 @@ DIMENSION 7: Document Lifecycle & Tier Compliance
 - Are all 4 tiers (Stakeholder-Facing, Operational, New Files, Context) defined and
   enforceable?
 - For each tracker in 04-PMO-Operations, which tier is it? Does the assigned skill
-  follow the tier protocol (Tier 1 = manual, Tier 2 = propose + approve)?
+  follow the tier protocol (Tier 1 = propose + approve, Tier 2 = auto-write, then confirm)?
 - Are auto-write folders (05, 06, 08) correctly designated?
 - Are Tier 1 files protected from autonomous modification?
 - BEHAVIORAL TEST: If the PPM Agent wanted to update the RAID Log (Tier 1), would it

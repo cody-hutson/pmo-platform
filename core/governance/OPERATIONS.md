@@ -43,7 +43,7 @@ The PMO skill suite consists of 16 production skills. Each skill has a defined s
 | **Skill Editor** (Meta) | Suite Maintenance | — (direct invoke) | Edit, audit, regression-test skills. Maintains skill definitions and cross-skill protocols. Does NOT process project artifacts. |
 | **Project Initiator** (Automation) | Project Lifecycle | — (direct invoke) | Scaffolds new projects from template. Closes completed projects. Updates PORTFOLIO.md. Does NOT process project artifacts. |
 | **File Router** (Automation) | File Classification | — (on file intake) | Classifies and routes files to correct project folder. Does NOT process file content. |
-| **Tracker Manager** (Automation) | Update Engine | — (on Document Tier 2 approval) | Generic update engine for operational artifacts in 3-Operations/. Validates against schemas. Does NOT generate new artifacts. |
+| **Tracker Manager** (Automation) | Update Engine | — (on tracker updates) | Generic update engine for operational artifacts in 3-Operations/. Validates against schemas. Does NOT generate new artifacts. |
 | **Artifact Generator** (Automation) | Production Engine | — (on demand or gap detection) | Produces/stages missing artifacts in 08-Generated/. Does NOT promote files to target folders or update trackers. |
 | **Release Planner** (Automation) | Release Planning Engine | — (direct invoke) | Analyzes IMP backlog, maps dependencies, suggests release bundles, generates release plan files, produces dry-run diffs. Read-only — never modifies governance files. Handles RELEASE_PROTOCOL.md Steps 1-5. |
 | **Release Executor** (Automation) | Release Execution Engine | — (direct invoke) | Executes approved release plans: snapshots, file changes, IMP closure, RELEASE_LOG updates, post-release verification, rollback. Requires approved plan with Dry-Run Record. Handles RELEASE_PROTOCOL.md Steps 6-9. |
@@ -109,7 +109,7 @@ This protocol governs auto-invocation policy. The framework spec consumers bind 
 
 Governs auto-invocation from one skill to another (skill chaining) and post-approval cascade (a single user approval authorizing downstream dependent updates). Operationalizes the existing max-depth-2 architectural constraint codified in **XC-05** (`core/standards/regression-checks.md`) and the dependency edges in [`core/skills/registry.md`](../skills/registry.md) for the specific case of auto-invocation and cascading writes. This subsection does not modify XC-05 or the registry — it cites them as the architectural source of the depth bound and extends their scope to programmatic invocation.
 
-**Platform capability.** The Cowork `Skill` tool permits programmatic invocation from within one skill's execution. Rules C1–C7 constrain when that capability fires automatically; outside these rules, the capability is still present but invocation remains manual (informational handoff tags for the operator).
+**Platform capability.** The Cowork `Skill` tool permits programmatic invocation from within one skill's execution. Rules C1–C7 constrain when that capability fires automatically; outside these rules, the capability is still present but invocation remains manual (informational handoff tags for the operator). One route is exempt: any skill may start `intake-desk` Mode C by itself to log a platform improvement (§ Continuous Improvement Protocol).
 
 | Rule | Name | Specification |
 |---|---|---|
@@ -119,7 +119,7 @@ Governs auto-invocation from one skill to another (skill chaining) and post-appr
 | **C4** | **Tier gate** | Only Document Tier 2 (operational tracker) writes auto-execute. Document Tier 1 (stakeholder-facing) writes always require explicit user approval, regardless of how the action was triggered. The downstream skill produces a draft; the user approves; then the write happens. |
 | **C5** | **Governance gate** | Governance-file updates (CLAUDE.md, OPERATIONS.md, RELEASE_PROTOCOL.md, PROJECT.md, any file in `core/`/`operations/`/`release/`) never auto-cascade. Always require GitHub Issue + release plan per [`.claude/rules/governance-files.md`](<OPERATOR_INSTANCE_CLAUDE_DIR>/rules/governance-files.md). |
 | **C6** | **Approval scope** | A Document Tier 1 user approval authorizes cascade only within the artifact's declared `cascade_scope` (field in Handoff Manifest — see `operations/skills/ppm-agent/SKILL.md` Section 10). Cascade does not escalate outside the named scope without a new approval. |
-| **C7** | **Allowlist** | Auto-cascade is permitted only for these source→target pairs: PPM `[COMMS]` + complete context → comms-writer (Document Tier 2 draft); PPM `[DELIVERY]` + complete context → delivery-engine (Document Tier 2 tracker); PPM `TRACKER_UPDATE` block → tracker-manager (Document Tier 2 tracker); PPM `[ARTIFACT_GAP]` + complete context → artifact-generator (08-Generated/ staging only). Adding a new allowlist pair requires a GitHub issue + Release. |
+| **C7** | **Allowlist** | Auto-cascade is permitted only for these source→target pairs: PPM `[COMMS]` + complete context → comms-writer (Document Tier 1 draft only — the user approves before it is sent); PPM `[DELIVERY]` + complete context → delivery-engine (Document Tier 2 tracker); PPM `TRACKER_UPDATE` block → tracker-manager (Document Tier 2 tracker); PPM `[ARTIFACT_GAP]` + complete context → artifact-generator (08-Generated/ staging only). Adding a new allowlist pair requires a GitHub issue + Release. |
 
 **Post-approval cascade semantics (C6 elaborated).**
 - User approves Document Tier 1 artifact X declaring `cascade_scope: [tracker-A, tracker-B, comms-draft-C]`.
@@ -140,7 +140,7 @@ Governs auto-invocation from one skill to another (skill chaining) and post-appr
 
 Terminating the cascade is always safe — the pending work falls back to a manual handoff tag, not a silent drop. The downstream action remains visible to the operator for manual invocation.
 
-**4-skill cascade allowlist (per C7).** The four auto-cascade target skills are: **comms-writer**, **delivery-engine**, **tracker-manager**, **artifact-generator**. Each target carries a "Chained Invocation Contract" section in its SKILL.md documenting upstream invokers, chained-context pre-fill from the Handoff Manifest, and `chained=true` argument semantics. All other skills remain manual-invocation and do not participate in auto-cascade. Adding a new target requires a GitHub issue + release.
+**4-skill cascade allowlist (per C7).** The four auto-cascade target skills are: **comms-writer**, **delivery-engine**, **tracker-manager**, **artifact-generator**. Each target carries a "Chained Invocation Contract" section in its SKILL.md documenting upstream invokers, chained-context pre-fill from the Handoff Manifest, and `chained=true` argument semantics. All other skills remain manual-invocation and do not participate in auto-cascade; the exempt improvement route above is the one exception. Adding a new target requires a GitHub issue + release.
 
 **Chained-invocation arg encoding.** The Skill-tool `args` string carries the **signal** channel of a chained invocation — which skill-side branch the receiver takes. The **data** channel is the Handoff Manifest (below). Two encodings are valid; a receiver MUST accept both.
 
@@ -227,7 +227,7 @@ Same as CLAUDE.md, plus PMO-specific:
 - **Vendor label consistency:** Use consistent naming for tools (Jira, not "the ticket system"; Confluence, not "wiki").
 - **Day-of-week validation:** Always validate: "March 18 (Tuesday)" not "March 18."
 - **No generalized dates:** All project dates in communications and status outputs must be specific and verified. Never substitute a vague range ("week of April 6") for a specific date ("April 2, Thursday"). When sources conflict, surface the conflict — don't paper over it with generalization.
-- **Write-first-speak-second:** All file changes follow: plan → user approves → write → confirm. Never report "tracker updated" or "file written" until the write has succeeded. If a write fails, report the failure. No file is modified without prior user approval; no completion is reported without prior file modification. Write sequences follow the Document Tier defined in CLAUDE.md File Management Protocol. Operational trackers (Document Tier 2) are auto-written after processing — do not wait for explicit write instructions. Stakeholder-facing documents (Document Tier 1) require user approval before writing.
+- **Write-first-speak-second:** Never report "tracker updated" or "file written" until the write has succeeded. If a write fails, report the failure. No completion is reported without prior file modification. Write sequences follow the Document Tier defined in CLAUDE.md File Management Protocol. Operational trackers (Document Tier 2): write, then confirm; don't wait for approval. Stakeholder-facing documents (Document Tier 1) and context files (Document Tier 4): plan → user approves → write → confirm. Any other file keeps its own approval rule.
 - **Project-scoped output:** All generated artifacts must route to the active project's closed 5-bin structure (`1-Governance`…`5-Reference`; legacy `01-08` during the ADR-080 migration window) or its `_generated/` staging area. Active project = the project whose PROJECT.md is loaded. If ambiguous, ask the user. Governance files at projects/ root are exempt.
 - **No ungoverned changes:** Any modification to governance files, skills, folder structure, or protocols requires a GitHub Issue via `improvement.yml` template (any category label per `label-taxonomy.md`) + implementation plan + user approval before execution. Self-generated improvements are logged only — do not attempt to resolve unless the user requests it. See "Continuous Improvement Protocol" below.
 
@@ -284,7 +284,7 @@ Every artifact processing cycle follows a closed loop. This protocol defines the
 5. **Apply** (Tracker Manager — invoke skill): Consume TRACKER_UPDATES and Impact Matrix. Classify updates by Document Tier (per CLAUDE.md File Management Protocol). Auto-write operational tracker updates. Present stakeholder-facing document updates for user approval.
 6. **Close** (PPM Agent): After Tracker Manager completes, confirm pipeline status. Set to CLOSED only when all Impact Matrix entries are resolved or explicitly deferred with reason.
 
-**Skill invocation model:** The PPM Agent produces structured output (TRACKER_UPDATES + Impact Matrix). The Tracker Manager is invoked as a separate skill to consume that output. Skills do not call each other directly — they communicate through files and structured output blocks. The protocol governs the sequence; each skill owns its steps.
+**Skill invocation model:** The PPM Agent produces structured output (TRACKER_UPDATES + Impact Matrix). The Tracker Manager is invoked as a separate skill to consume that output. A skill invokes another automatically only under rules C1–C7 (§ Skill Chaining Protocol), or to log a platform improvement (§ Continuous Improvement Protocol); otherwise skills hand work over through files and structured output blocks. The protocol governs the sequence; each skill owns its steps.
 
 This protocol applies to PPM Agent processing. See § Skill Chaining Protocol above for the generalized cascade mechanism — it applies to any skill that produces tracker updates, governed by rules C1–C7.
 
@@ -379,7 +379,7 @@ Non-blocking decisions are not escalated by this protocol.
 | **Warning** | 3 bd < age ≤ 5 bd past due | Flag the decision with a `[RECOMMENDED]` nudge to the decision-maker ("DEC-007 overdue 4 business days — past the 3-day blocking-decision warning threshold; confirm decision status"). `weekly-status-rollup`: surface in the Section 2 Decisions Pending block. `escalation_state: WARN`. No tier change. |
 | **Escalate** | age > 5 bd past due | Flag with an **escalation action**, naming the decision, the decision-maker, the breached 5-day threshold, and the routed tier. Bump the decision **one tier up** the `escalation-thresholds.md` §2 ladder. `weekly-status-rollup`: surface the escalation and hand the DECISION tag to `ppm-agent` for routing (no self-routing). `ppm-agent`: raise as a `[DECISION]` escalation (per § Follow-Up Tag Routing) and route to the bumped tier. `delivery-engine` Mode G: record the decision-artifact update. `escalation_state: ESCALATED`; `escalated_to:` = the routed tier. |
 
-**Reversibility.** Each escalation is a CHEAP, recommend-tier action (a flag + routed tag the operator reviews) — the protocol recommends; it never auto-decides the decision, auto-defers it, or mutates the Daily Status Log without the normal Document Tier 2 approval gate.
+**Reversibility.** Each escalation is a CHEAP, recommend-tier action (a flag + routed tag the operator reviews) — the protocol recommends; it never auto-decides the decision or auto-defers it. Any Daily Status Log update it leads to is an ordinary Document Tier 2 write: auto-written, then confirmed.
 
 **Worked example (AC).** A Daily Status Log blocking decision (`DEC-001`, `blocking: true`) with a deadline 6 business days ago: age 6 > 5 (escalate threshold) → **Escalate** band → agent flags `DEC-001` with an escalation action naming the decision-maker and the breached 5-day threshold, bumps one tier up per `escalation-thresholds.md` §2, and sets `escalation_state: ESCALATED` + `escalated_to:` the routed tier. A second blocking decision (`DEC-002`) 2 business days overdue stays **Nominal** (under the 3-day warn). A non-blocking decision (`DEC-003`) 8 business days overdue is **not** escalated (out of scope).
 
@@ -1016,7 +1016,7 @@ Registered per the functional-people-graph milestone. Distinct from the per-proj
 ### Document Tier Definitions
 
 - **Document Tier 1 (Stakeholder-Facing):** FDDs, RAID logs, plans, requirements, governance docs. Updated manually by [OPERATOR_NAME] or on explicit direction.
-- **Document Tier 2 (Operational):** Trackers, status logs, comms tracking. Updated via approval process: Claude identifies changes, presents summary, executes on approval.
+- **Document Tier 2 (Operational):** Trackers, status logs, comms tracking. Auto-written: Claude writes the update, then confirms it to the user, unless the file's own row above says otherwise.
 - **Document Tier 3 (New Files):** Uploaded transcripts, emails, exports. Classified and routed by File Router; may trigger Document Tier 2 updates.
 - **Document Tier 4 (Context Files):** PROJECT.md, OPERATIONS.md, CLAUDE.md. Updated when evidence contradicts stated state.
 
@@ -1061,7 +1061,7 @@ Execute this cycle once per day, triggered by user or automation:
 9. **External Sync** — Jira MCP pulls ticket statuses; Confluence MCP checks for drift in FDDs/RAID logs. The scheduled **Path-B external-sync** sweep (`core/standards/c3-external-sync-path-b.md`) extends this step with a scheduler, a persisted snapshot-diff, and an Evidence-Gate close-proposal path (read/poll + local-write only, clamped to `[automation].automation_level`).
 10. **Consolidated Update** — Tracker Manager prepares single change summary: what's changing, where, why, evidence.
 11. **User Approval** — User reviews summary; approves or requests modifications.
-12. **Execution** — On approval, all Document Tier 2 tracker updates written; Transcript Register status → `CLOSED`.
+12. **Execution** — Document Tier 2 tracker updates are written without waiting for step 11, then confirmed. Anything held at step 11 is written once approved. Transcript Register status → `CLOSED`.
 13. **Artifact Check** — Artifact Generator identifies missing/outdated artifacts (FDD approval sign-offs, process flows, training). Flags for creation.
 14. **Portfolio Sync** — PORTFOLIO.md updated with project status roll-up.
 15. **Orphan Detection** — Check projects/ root and Claude/ root for files that appear to be project artifacts (not governance files). If found, flag: "⚠️ ORPHAN FILE: [filename] found at [path]. Likely belongs in [project]/[folder]. Route now?" User confirms routing or marks as intentional.
@@ -1117,12 +1117,12 @@ The transcript flow already runs across the Daily Processing Cycle but is named 
 | **Core-Tracker** | steps 5 / 10 / 12 (Register Update + Consolidated Update + Execution) | `Context-Reviewed` | auto-write (Document Tier 2) |
 | **PPM** | step 4 (PPM Triage) + step 6 (Follow-up Tags) | `Context-Reviewed` | (feeds triage) |
 | **Stakeholder-Review** | step 11 (User Approval) | `Context-Decided` | **approval (Document Tier 1)** |
-| **Action-Triage** | step 6 tags + step 16 (Proactive Next Steps) | `Context-Decided` | **user-triage (surfaced, NOT auto-logged)** |
+| **Action-Triage** | step 6 tags + step 16 (Proactive Next Steps) | `Context-Decided` | **user-triage (surfaced, NOT auto-logged)**, unless an allowed chain (C7) takes the tag |
 | *resolution* | [Evidence Gate](#evidence-gate-for-closing-items) | `Context-Closed` | — |
 
 **Stakeholder-Review** and **Action-Triage** are first-class named stages, not prose buried in step 11 / step 16:
 - **Stakeholder-Review** — *entry condition:* a transcript-derived change touches a Document Tier 1 / stakeholder-facing artifact (RAID Log, project plan, stakeholder communication). *Output Tier:* **Tier 1 approval gate** — the change is presented and stops for operator approval before write.
-- **Action-Triage** — *entry condition:* PPM emits `[…]` follow-up tags (step 6) carrying action items. *Output Tier:* **user-triage** — items are surfaced for the operator to dispose; they are **never auto-logged** on the operator's behalf.
+- **Action-Triage** — *entry condition:* PPM emits `[…]` follow-up tags (step 6) carrying action items. *Output Tier:* **user-triage** — items are surfaced for the operator to dispose; they are **never auto-logged** on the operator's behalf, unless an allowed chain (C7) takes the tag.
 
 **Uniform application across projects.** This pipeline applies **uniformly across all projects** with no per-project variants: every project shares the 01-08 layout defined in [`§ Standard Project Folder Structure`](#standard-project-folder-structure), so the same Entry→…→Action-Triage stages, the same step cross-references, and the same Context-Lifecycle states hold for every project (sub-part D pattern-scaling).
 
@@ -1134,9 +1134,9 @@ Transcript-derived outputs are sorted into three **automation tiers** that map o
 |---|---|---|---|
 | **auto-write** | Document Tier 2 (operational trackers) | tracker updates (Daily Status Log, Communications Tracker, Open Meetings Tracker, carry-forward), Transcript Register entries, file routing | flows without a per-output approval prompt (confirmed in-response per the Write-first-speak-second guardrail) |
 | **approval** | Document Tier 1 (RAID Log, stakeholder-facing artifacts) | **RAID-Log changes**, stakeholder-facing edits, project-plan changes | **stops for operator approval** before write (the Stakeholder-Review stage) |
-| **user-triage** | the `[…]` follow-up tags (step 6) | action items | **surfaced for operator disposition, NEVER auto-logged** (the Action-Triage stage) |
+| **user-triage** | the `[…]` follow-up tags (step 6) | action items | **surfaced for operator disposition, NEVER auto-logged**, unless an allowed chain (C7) takes the tag (the Action-Triage stage) |
 
-The boundary in one line: **operational tracker updates auto-write; RAID-Log and stakeholder-facing changes require approval; action items surface for triage and are never auto-logged.** The model **composes with** the pipeline (it is the Output-Tier column of the stage table) rather than introducing a parallel classification.
+The boundary in one line: **operational tracker updates auto-write; RAID-Log and stakeholder-facing changes require approval; action items raised as follow-up tags surface for triage and are never auto-logged, unless an allowed chain (C7) takes the tag.** The model **composes with** the pipeline (it is the Output-Tier column of the stage table) rather than introducing a parallel classification.
 
 ### Transcript Intake
 - **File route** — Classified by filename pattern (see "New File Routing Rules" below).
@@ -1308,4 +1308,4 @@ Always ground status in **specific blockers, actions, owners, dates** (with day-
 
 ## Last Updated
 
-**2026-03-19** — update. Skills Section updated to 16 production skills (added release-planner, release-executor). Governance files migrated to `Projects/_governance/` . Drift detection Step 0 added to Daily Processing Cycle with 6 checks including governance file presence. All governance file path references updated. Lifecycle management requirement added to RELEASE_PROTOCOL.md . Governance File Map added to CLAUDE.md .
+**2026-03-19** — update. Skills Section updated to 16 production skills (added release-planner, release-executor). Governance files moved to one shared governance folder. Drift detection Step 0 added to Daily Processing Cycle with 6 checks including governance file presence. All governance file path references updated. Lifecycle management requirement added to RELEASE_PROTOCOL.md . Governance File Map added to CLAUDE.md .

@@ -2,7 +2,7 @@
 name: pmo-portfolio-manager
 description: >
   Portfolio Manager Specialist — synthesizes the cross-project health picture into portfolio-level calls. Operates at the portfolio tier above any single project, deciding which cross-project signal moves the portfolio posture and binding the roll-up's health verdicts to the portfolio's resource and capacity trade-offs. Composes ppm-agent (strategic triage + intake-governance) + weekly-status-rollup (cross-project roll-up + portfolio health write-back) — invokes them, never re-implements them. Modes: Portfolio Health Synthesis · Cross-Project Risk & Decision Triage · Portfolio Intake & Trade-off · SteerCo / Executive Readiness. Use when leadership needs the portfolio-altitude health, risk, intake, or SteerCo-readiness call across projects. Triggers: "prioritize across the book of work", "should the portfolio invest here", "portfolio-tier trade-off", "score this new initiative", "leadership view of the whole book".
-version: v7.09
+version: v7.11
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -133,7 +133,7 @@ Every grounded claim carries an evidence-quality label (`[SOURCE]` / `[INFERRED]
 
 ## Reversibility Discipline
 
-This skill produces **decision-class outputs** — the portfolio health calls, the cross-project risk/decision rankings, the portfolio intake trade-offs, and the SteerCo readiness decisions the operator is expected to act on. Per the platform's autonomy posture this Specialist runs at **Pattern B autonomy** (recommend-then-act with operator confirmation on the portfolio-level call) — matching `pmo-technical-program-manager`. Rationale: a portfolio health transition or a portfolio intake trade-off is a leadership-grade call (higher reversibility than approval-gated tracker writes). The composed `weekly-status-rollup` write-back to PORTFOLIO.md remains **approval-gated by the composed skill itself** — its human-in-the-loop checkpoint is owned by `weekly-status-rollup` and is not bypassed. Every decision-class item carries a **reversibility tier** paired with a **confidence level** per [`reversibility-protocol.md`](../../../core/specs/reversibility-protocol.md).
+This skill produces **decision-class outputs** — the portfolio health calls, the cross-project risk/decision rankings, the portfolio intake trade-offs, and the SteerCo readiness decisions the operator is expected to act on. Per the platform's autonomy posture this Specialist runs at **Pattern B autonomy** (recommend-then-act with operator confirmation on the portfolio-level call) — matching `pmo-technical-program-manager`. Rationale: a portfolio health transition or a portfolio intake trade-off is a leadership-grade call (harder to undo than an operational tracker write). The composed `weekly-status-rollup` write-back to PORTFOLIO.md remains **approval-gated by the composed skill itself** — its human-in-the-loop checkpoint is owned by `weekly-status-rollup` and is not bypassed. Every decision-class item carries a **reversibility tier** paired with a **confidence level** per [`reversibility-protocol.md`](../../../core/specs/reversibility-protocol.md).
 
 **Decision-class outputs in this skill:**
 - Mode 1 — the portfolio health call and each load-bearing-signal adjudication.

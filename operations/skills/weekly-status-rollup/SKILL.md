@@ -2,7 +2,7 @@
 name: weekly-status-rollup
 description: >
   Generates a weekly executive status roll-up across all active projects. Covers project health, key risks, decisions made/pending, and upcoming milestones. Writes back updated health indicators to PORTFOLIO.md. Triggers: "generate the weekly roll-up", "weekly status", "SteerCo prep deck", "executive status", "cross-project health summary", "refresh the health indicators", "organization-level roll-up".
-version: v7.09
+version: v7.11
 license: BUSL-1.1
 skill_discipline_migrated_v10_2: true
 ---
@@ -142,7 +142,8 @@ For each active project, generate:
     the **router**; `delivery-engine` Mode G is where the decision artifact is updated. See the
     OPERATIONS.md **Overdue-Decision Escalation Protocol**. Reversibility **CHEAP** /
     recommend-tier — a flag + routed tag the operator reviews; never auto-decides the decision
-    or mutates the tracker without approval (carry the tier per § Reversibility Discipline).
+    (carry the tier per § Reversibility Discipline). Any Daily Status Log update it leads to
+    is an ordinary Document Tier 2 write: auto-written, then confirmed.
 
 **Next Week Focus:**
 - Top 3 priorities for next week

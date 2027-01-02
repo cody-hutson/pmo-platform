@@ -65,10 +65,10 @@ The meeting recap (a Point-in-Time communication) and meeting follow-up records 
 |------|------|-------------------|---------------|----------|
 | **Tier 1** | Stakeholder-Facing | Approval required | Agent proposes changes; waits for human approval before writing | RAID Log, Project Plan, Test Plan, Status Report, FDDs, Comms Plan |
 | **Tier 2** | Operational Trackers | Auto-write | Agent writes updates directly; confirms write to user after | Daily Status Log, Communications Tracker, Transcript Register, session handoff |
-| **Tier 3** | New Files | Auto-route with approval | New uploads classified and routed; transcripts auto-write; tracker updates need approval | Uploaded documents, new transcripts |
+| **Tier 3** | New Files | Auto-route with approval | New uploads classified and routed; transcripts auto-write; operational tracker updates follow Tier 2 | Uploaded documents, new transcripts |
 | **Tier 4** | Context Files | Drift detection | When evidence contradicts a context file, agent flags discrepancy and proposes update | PROJECT.md, PMO.md, CLAUDE.md |
 
-**Auto-write folders:** 05-Transcripts/, 06-Emails/, 08-Generated/ — agent writes freely. All other folders require user approval.
+**Auto-write folders:** 05-Transcripts/, 06-Emails/, 08-Generated/ — agent writes freely. All other folders require user approval, except updates to operational trackers (Tier 2).
 
 **08-Generated/ staging area:** All agent-generated artifacts land here first. Promoted to target folder only on user approval. Auto-archived after 10 business days if unreviewed.
 
